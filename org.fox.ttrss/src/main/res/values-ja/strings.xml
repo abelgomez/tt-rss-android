@@ -1,10 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-
     <string name="login_in_progress">ログイン中…</string>
     <string name="app_name">Tiny Tiny RSS</string>
     <string name="login_need_configure">まずはじめにアプリケーションの設定をしてください。</string>
-    <string name="login_ready">Ready to login.</string>
+    <string name="login_ready">ログイン準備完了</string>
     <string name="login_login">ログイン</string>
     <string name="logout">ログアウト</string>
     <string name="login">ログイン</string>
@@ -30,7 +29,6 @@
     <string name="sort_feeds_by_unread">フィードを未読記事数順に並びかえ</string>
     <string name="ssl_trust_any">すべての証明書を受け入れる</string>
     <string name="category_browse_feeds">フィードを表示</string>
-    <string name="blank"></string>
     <string name="transport_debugging">送受信データをロギングする</string>
     <string name="article_toggle_marked">スターを付ける/外す</string>
     <string name="article_toggle_unread">既読/未読</string>
@@ -49,7 +47,7 @@
     <string name="article_mark_read_above">これより上を既読にする</string>
     <string name="http_login_summary">オプション。tt-rssサーバにBasic認証を使用している場合は記入してください</string>
     <string name="login_summary">シングルユーザモードの場合は不要</string>
-    <string name="ttrss_url_summary">http://example.org/tt-rss/</string>
+    <string name="ttrss_url_summary">https://example.com/tt-rss</string>
     <string name="enable_cats">フィードのカテゴリを有効にする</string>
     <string name="no_caption_to_display">表示するキャプションがありません</string>
     <string name="browse_cats_like_feeds">カテゴリをフィードのように扱う</string>
@@ -119,26 +117,23 @@
     <string name="ssl_trust_any_host_long">ホスト名の確認をしない</string>
     <string name="ssl">SSL</string>
     <string name="error_ssl_hostname_rejected">エラー: SSLホスト名が確認できません</string>
-
     <plurals name="article_comments">
         <item quantity="other">%1$d 件のコメント</item>
     </plurals>
-
     <plurals name="trial_mode_prompt">
         <item quantity="other">試用期間中。残り %1$d 日間。</item>
     </plurals>
-
     <string name="trial_purchase">フルバージョンを購入</string>
     <string name="trial_expired">試用期限終了</string>
     <string name="trial_expired_message">Tiny Tiny RSSを継続して使用する場合はTiny Tiny RSS Unlockerを購入してください。</string>
     <string name="theme_sepia">セピア</string>
     <string name="theme_amber">アンバー</string>
-    <string name="reading">Reading</string>
+    <string name="reading">読む</string>
     <string name="offline_articles_to_download">ダウンロードする記事数</string>
     <string name="offline_articles_to_download_long">オフラインモードにする際にダウンロードする記事数(新しい記事から)</string>
     <string name="pref_headlines_show_content_long">記事内容をヘッドライン一覧に表示する</string>
     <string name="pref_headlines_show_content">記事内容をプレビュー</string>
-    <string name="api_too_low">この動作には新しいバージョンのTiny Tiny RSSが必要です。</string>
+    <string name="api_too_low">この動作には新しいバージョンのTiny Tiny RSSが必要です</string>
     <string name="share_url_hint">記事URL</string>
     <string name="share_content_hint">記事内容</string>
     <string name="share_title_hint">記事タイトル</string>
@@ -147,10 +142,10 @@
     <string name="subscribe_name">フィードを購読する</string>
     <string name="feed_url">フィードのURL</string>
     <string name="subscribe_to_feed">フィードを購読する</string>
-    <string name="error_while_subscribing">購読に失敗しました</string>
+    <string name="error_while_subscribing">購読に失敗しました。</string>
     <string name="category_list_updated">カテゴリ一覧を更新しました</string>
     <string name="subscribed_to_feed">フィードを購読しました</string>
-    <string name="error_feed_already_exists_">エラー: フィードがすでに存在します</string>
+    <string name="error_feed_already_exists_">エラー: フィードがすでに存在します。</string>
     <string name="error_invalid_url">エラー: 無効なURL.</string>
     <string name="error_url_is_an_html_page_no_feeds_found">エラー: URLはHTMLページです。フィードが見つかりません。</string>
     <string name="error_url_contains_multiple_feeds">エラー: URLに複数のフィードが含まれています</string>
@@ -167,18 +162,14 @@
     <string name="article_img_view_caption">キャプションを表示</string>
     <string name="pref_headlines_mark_read_scroll">スクロールしたら既読にする</string>
     <string name="pref_headlines_mark_read_scroll_long">ヘッドラインをスクロールしたら既読にする</string>
-
     <plurals name="mark_num_headlines_as_read">
         <item quantity="other">%1$d 件の記事を既読にしますか？</item>
     </plurals>
-
     <string name="prefs_confirm_headlines_catchup">記事を既読にする際に確認する</string>
     <string name="author_formatted">by %1$s</string>
-
     <plurals name="n_unread_articles">
         <item quantity="other">%1$d 件の未読記事</item>
     </plurals>
-
     <string name="pref_headline_font_size">ヘッドラインの文字サイズ</string>
     <string name="context_confirm_catchup">%1$s の全ての記事を既読にしますか？</string>
     <string name="accel_webview_summary">ちらつきや表示化けが起こる場合は無効にしてください</string>
@@ -202,6 +193,10 @@
     <string name="headlines_sort_articles_title">記事の並び替え</string>
     <string name="fresh_articles">新着記事</string>
     <string name="feed_all_articles">全ての記事</string>
+    <string name="feed_starred_articles">スター付きの記事</string>
+    <string name="feed_published_articles">配信した記事</string>
+    <string name="feed_archived_articles">アーカイブした記事</string>
+    <string name="feed_recently_read">最近読んだ</string>
     <string name="prefs_enable_fab">FABを有効にする</string>
     <string name="prefs_enable_fab_long">フローティングアクションボタンを表示する</string>
     <string name="prefs_open_fresh_on_startup">起動時に新着記事を表示する</string>
@@ -218,4 +213,93 @@
     <string name="prefs_widget_show_fresh">新着記事数を表示</string>
     <string name="prefs_widget_show_fresh_summary">全未読記事数の代わりに新着記事数を表示する</string>
     <string name="prefs_widget">ウィジェット</string>
+    <string name="prefs_network_settings">その他の設定…</string>
+    <string name="prefs_opening_links">リンクを開く</string>
+    <string name="open_with">で開く…</string>
+    <string name="headlines">ヘッドライン</string>
+    <string name="offline_switch_failed">オフラインモードの準備に失敗しました</string>
+    <string name="offline_media_cache_enabled">メディアをキャッシュする</string>
+    <string name="offline_media_cache_enabled_summary">メディアをSDカードにダウンロードします。有効にするとオフライン準備時間が長くなる可能性があります</string>
+    <string name="notify_downloading_media">メディアをダウンロード中…</string>
+    <string name="article_media_share">シェア</string>
+    <string name="cat_special">特別</string>
+    <string name="headline_display_mode_compact_noimages">コンパクト(画像無し)</string>
+    <string name="title_activity_video_player">ビデオプレーヤー</string>
+    <string name="action_settings">設定</string>
+    <string name="video_player_share">ビデオをシェア</string>
+    <string name="prefs_custom_tabs_summary">外部リンクをカスタムタブで開く (高速, 利用可能時)</string>
+    <string name="prefs_use_custom_tabs">クイックプレビューを使用</string>
+    <string name="prefs_always_open_uri">常にブラウザで開く</string>
+    <string name="prefs_always_open_uri_summary">記事の詳細を開かず直接ブラウザで開く</string>
+    <string name="confirm_catchup_above">既読にしますか？</string>
+    <string name="headline_undo_row_button">元に戻す</string>
+    <string name="pref_headlines_swipe_to_dismiss_long">ヘッドラインのコンテキストメニューを無効にする</string>
+    <string name="pref_widget_update_interval">更新間隔 (分単位)</string>
+    <string name="pref_widget_background">ウィジットテーマ</string>
+    <string name="widget_background_dark">ダーク</string>
+    <string name="pref_widget_update_interval_summary">更新間隔はAndroidの制限で不正確です</string>
+    <string name="widget_background_transparent">透過</string>
+    <string name="prefs_offline_sort_by_feed">ヘッドラインをフィードでグループ</string>
+    <string name="reload">リロード</string>
+    <string name="offline_sync_try_again">再試行</string>
+    <string name="offline_tap_to_switch">タップでオフラインに切り替えます</string>
+    <string name="offline_no_articles">ダウンロードする記事がありません</string>
+    <string name="logcat_refresh">更新</string>
+    <string name="logcat_copy">クリップボードにコピー</string>
+    <string name="logcat_title">ログビューア</string>
+    <string name="cat_labels">ラベル</string>
+    <string name="cat_uncategorized">カテゴリー未割当</string>
+    <string name="prefs_headline_request_size_long">遅い回線では低い値を使用</string>
+    <string name="prefs_headline_images_wifi_only">画像表示はWi-Fiのみ</string>
+    <string name="prefs_headline_images_wifi_only_long">前の設定を上書き</string>
+    <string name="prefs_enable_image_downsampling">画像を自動リサイズ</string>
+    <string name="prefs_always_downsample_images_long">Wi-Fiであっても</string>
+    <string name="force_phone_layout">スマートホンレイアウトに強制</string>
+    <string name="prefs_inline_video_player_title">インラインビデオプレーヤー</string>
+    <string name="force_phone_layout_summary">タブレット端末で</string>
+    <string name="catchup_dialog_title">%1$sを既読にしますか？</string>
+    <string name="catchup_dialog_2week">2週間以上前</string>
+    <string name="catchup_dialog_all_articles">全ての記事</string>
+    <string name="catchup_dialog_1day">1日以上前</string>
+    <string name="catchup_dialog_1week">1週間以上前</string>
+    <string name="img_share_url">URLをシャア</string>
+    <string name="img_share_image">イメージをシェア</string>
+    <string name="set_score">スコア設定</string>
+    <string name="img_share_failed_to_load">シェア用イメージのロード失敗</string>
+    <string name="update_categories">カテゴリーを更新</string>
+    <string name="score_for_this_article">この記事のスコア</string>
+    <string name="score_invalid">無効なスコア</string>
+    <string name="check_for_updates_summary">起動時に更新チェック</string>
+    <string name="check_for_updates">更新チェック</string>
+    <string name="dont_open_anything">なし</string>
+    <string name="open_on_startup">起動時にオープン</string>
+    <string name="headlines_display_mode">表示モード設定</string>
+    <string name="ask_me_every_time">毎回尋ねる</string>
+    <string name="dialog_ok">OK</string>
+    <string name="prefs_headline_request_size">ヘッドラインリクエスト数</string>
+    <string name="prefs_inline_video_player">Experimental. 長押しで別プレーヤを開く</string>
+    <string name="catchup_dialog_title_search">%1$sの検索結果を既読にしますか？</string>
+    <string name="pref_headlines_swipe_to_dismiss">スワイプで非表示</string>
+    <string name="quick_preview">クイックプレビュー</string>
+    <string name="prefs_enable_image_downsampling_long">Wi-Fiでなければ画質を落とす。プラグインが必要 (ttrss-api-resize)</string>
+    <string name="prefs_always_downsample_images">常に画像をリサイズ</string>
+    <string name="headlines_row_top_changed">新着記事があります。フィードをリロードしてください。</string>
+    <string name="headline_undo_row_prompt">既読にする</string>
+    <string name="widget_background_light">ライト</string>
+    <string name="article_edit_note">注釈を編集</string>
+    <string name="error_success">オペレーションは正常に完了しました</string>
+    <string name="error_bad_request">エラー: 400 bad request</string>
+    <string name="crash_dialog_text_email">残念ながら、Tiny Tiny RSSは停止しました。電子メールでクラッシュレポートを送信しますか？</string>
+    <string name="enable_icon_tinting_summary">アイコンの色で識別が難しい場合は無効にしてください</string>
+    <string name="window_secure_mode_summary">スクリーンショットを無効にし、セキュアでないディスプレイ上のウィンドウの内容を隠す</string>
+    <string name="enable_dynamic_colors">ダイナミックカラー</string>
+    <string name="enable_icon_tinting">アイコンの着色を有効にする</string>
+    <string name="expand_special_cat">特別カテゴリーを展開</string>
+    <string name="headlines_set_display_mode">表示モード設定</string>
+    <string name="window_secure_mode">セキュアウィンドウモード</string>
+    <string name="enable_dynamic_colors_summary">デバイスのカラー設定に応じてUIを着色</string>
+    <string name="article_enable_javascript">JavaScriptの有効化</string>
+    <string name="article_enable_javascript_summary">iframeベースのビデオプレーヤーにはJavaScriptを必要とするものがあります、注意して有効化</string>
+    <string name="confirm_catchup_above_title">\"%1s\"より上の記事をすべて既読にしますか？</string>
+    <string name="headline_display_mode_split">分割ビュー: 画像 左, テキスト 右</string>
 </resources>

@@ -1,18 +1,14 @@
 package org.fox.ttrss;
 
-import android.annotation.SuppressLint;
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.Context;
-import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.content.pm.ApplicationInfo;
-import android.content.res.Resources.Theme;
-import android.graphics.Paint;
+import android.content.res.ColorStateList;
 import android.graphics.Point;
-import android.graphics.SurfaceTexture;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.media.MediaPlayer;
 import android.net.ConnectivityManager;
@@ -21,12 +17,12 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
-import android.preference.PreferenceManager;
-import android.text.Html;
+import android.os.Looper;
 import android.transition.Fade;
 import android.transition.Transition;
 import android.util.DisplayMetrics;
 import android.util.Log;
+import android.util.Size;
 import android.util.TypedValue;
 import android.view.ContextMenu;
 import android.view.ContextMenu.ContextMenuInfo;
@@ -34,13 +30,11 @@ import android.view.Display;
 import android.view.LayoutInflater;
 import android.view.MenuInflater;
 import android.view.MenuItem;
-import android.view.Surface;
 import android.view.TextureView;
 import android.view.View;
-import android.view.View.OnClickListener;
 import android.view.ViewGroup;
-import android.view.ViewTreeObserver;
 import android.view.WindowManager;
+import android.widget.AdapterView;
 import android.widget.AdapterView.AdapterContextMenuInfo;
 import android.widget.CheckBox;
 import android.widget.EditText;
@@ -48,37 +42,44 @@ import android.widget.ImageView;
 import android.widget.ListView;
 import android.widget.PopupMenu;
 import android.widget.ProgressBar;
-import android.widget.RelativeLayout;
 import android.widget.TextView;
 
-import androidx.core.app.ActivityCompat;
-import androidx.core.app.ActivityOptionsCompat;
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.core.content.ContextCompat;
+import androidx.core.text.HtmlCompat;
 import androidx.core.view.ViewCompat;
+import androidx.lifecycle.ViewModelProvider;
+import androidx.preference.PreferenceManager;
 import androidx.recyclerview.widget.DefaultItemAnimator;
-import androidx.recyclerview.widget.DividerItemDecoration;
 import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.ListAdapter;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 
 import com.amulyakhare.textdrawable.TextDrawable;
 import com.amulyakhare.textdrawable.util.ColorGenerator;
 import com.bumptech.glide.Glide;
+import com.bumptech.glide.load.DataSource;
 import com.bumptech.glide.load.engine.DiskCacheStrategy;
-import com.bumptech.glide.load.resource.drawable.GlideDrawable;
+import com.bumptech.glide.load.engine.GlideException;
+import com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions;
 import com.bumptech.glide.request.RequestListener;
-import com.bumptech.glide.request.target.GlideDrawableImageViewTarget;
+import com.bumptech.glide.request.RequestOptions;
+import com.bumptech.glide.request.target.DrawableImageViewTarget;
+import com.bumptech.glide.request.target.SimpleTarget;
 import com.bumptech.glide.request.target.Target;
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.Snackbar;
-import com.google.gson.JsonElement;
 
 import org.fox.ttrss.glide.ProgressTarget;
 import org.fox.ttrss.types.Article;
-import org.fox.ttrss.types.ArticleList;
 import org.fox.ttrss.types.Attachment;
 import org.fox.ttrss.types.Feed;
-import org.fox.ttrss.util.HeaderViewRecyclerAdapter;
-import org.fox.ttrss.util.HeadlinesRequest;
+import org.fox.ttrss.util.ArticleDiffItemCallback;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 
@@ -86,1802 +87,1657 @@ import java.text.DateFormat;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
-import java.util.HashMap;
 import java.util.List;
 import java.util.TimeZone;
-import java.util.concurrent.TimeUnit;
 
-import icepick.State;
-import jp.wasabeef.glide.transformations.CropCircleTransformation;
+public class HeadlinesFragment extends androidx.fragment.app.Fragment {
 
-public class HeadlinesFragment extends StateSavedFragment {
+    private boolean m_isLazyLoading;
 
-	public enum ArticlesSelection { ALL, NONE, UNREAD }
+    public void notifyItemChanged(int position) {
+        if (m_adapter != null)
+            m_adapter.notifyItemChanged(position);
+    }
 
     public static final int FLAVOR_IMG_MIN_SIZE = 128;
-	public static final int THUMB_IMG_MIN_SIZE = 32;
 
-	public static final int HEADLINES_BUFFER_MAX = 1000;
+    private static final String TAG = HeadlinesFragment.class.getSimpleName();
 
-	private final String TAG = this.getClass().getSimpleName();
+    private Feed m_feed;
 
-	@State Feed m_feed;
-	@State Article m_activeArticle;
-	@State String m_searchQuery = "";
-	private boolean m_refreshInProgress = false;
-	@State int m_firstId = 0;
-	@State boolean m_lazyLoadDisabled = false;
+    private String m_searchQuery = "";
 
-	private SharedPreferences m_prefs;
+    private SharedPreferences m_prefs;
 
-	private HeaderViewRecyclerAdapter m_adapter;
-	@State ArticleList m_articles = new ArticleList();
-	private ArticleList m_readArticles = new ArticleList();
-	private HeadlinesEventListener m_listener;
-	private OnlineActivity m_activity;
-	private SwipeRefreshLayout m_swipeLayout;
-	private int m_maxImageSize = 0;
-	@State boolean m_compactLayoutMode = false;
+    private ArticleListAdapter m_adapter;
+    private final List<Article> m_readArticles = new ArrayList<>();
+    private HeadlinesEventListener m_listener;
+    private OnlineActivity m_activity;
+    private SwipeRefreshLayout m_swipeLayout;
+    private boolean m_compactLayoutMode = false;
+    private boolean m_splitLayoutMode = false;
     private RecyclerView m_list;
-	private LinearLayoutManager m_layoutManager;
+    private LinearLayoutManager m_layoutManager;
+    private HeadlinesFragmentModel m_headlinesFragmentModel;
 
-	private MediaPlayer m_mediaPlayer;
-	private TextureView m_activeTexture;
+    private MediaPlayer m_mediaPlayer;
+    private TextureView m_activeTexture;
 
-	public ArticleList getSelectedArticles() {
-        ArticleList tmp = new ArticleList();
+    public void initialize(Feed feed) {
+        m_feed = feed;
+    }
 
-        for (Article a : m_articles) {
-            if (a.selected) tmp.add(a);
-        }
-
-		return tmp;
-	}
-
-	public void initialize(Feed feed) {
-		m_feed = feed;
-	}
-
-	public void initialize(Feed feed, Article activeArticle, boolean compactMode, ArticleList articles) {
-		m_feed = feed;
+    public void initialize(Feed feed, boolean compactMode) {
+        m_feed = feed;
         m_compactLayoutMode = compactMode;
+    }
 
-		if (activeArticle != null) {
-			m_activeArticle = getArticleById(activeArticle.id);
-		}
+    public boolean onArticleMenuItemSelected(MenuItem item, Article article, int position) {
 
-        if (articles != null) {
-            m_articles = articles;
+        if (article == null) return false;
+
+        int itemId = item.getItemId();
+        if (itemId == R.id.article_set_labels) {
+            m_activity.editArticleLabels(article);
+            return true;
+        } else if (itemId == R.id.article_edit_note) {
+            m_activity.editArticleNote(article);
+            return true;
+        } else if (itemId == R.id.headlines_article_unread) {
+            Article articleClone = new Article(article);
+            articleClone.unread = !articleClone.unread;
+
+            m_activity.saveArticleUnread(articleClone);
+
+            return true;
+        } else if (itemId == R.id.headlines_article_link_copy) {
+            m_activity.copyToClipboard(article.link);
+            return true;
+        } else if (itemId == R.id.headlines_article_link_open) {
+            m_activity.openUri(Uri.parse(article.link));
+
+            if (article.unread) {
+                Article articleClone = new Article(article);
+                articleClone.unread = !articleClone.unread;
+
+                m_activity.saveArticleUnread(articleClone);
+            }
+            return true;
+        } else if (itemId == R.id.headlines_share_article) {
+            m_activity.shareArticle(article);
+            return true;
+        } else if (itemId == R.id.catchup_above) {
+            m_activity.confirmCatchupAbove(article);
+            return true;
         }
-	}
+        Log.d(TAG, "onArticleMenuItemSelected, unhandled id=" + item.getItemId());
+        return false;
+    }
 
-	public boolean onArticleMenuItemSelected(MenuItem item, Article article, int position) {
+    // all onContextItemSelected are invoked in sequence so we might get a context menu for headlines, etc
+    @Override
+    public boolean onContextItemSelected(MenuItem item) {
+        AdapterContextMenuInfo info = (AdapterContextMenuInfo) item
+                .getMenuInfo();
 
-		if (article == null) return false;
+        if (info != null) {
+            try {
+                Article article = Application.getArticles().get(info.position);
 
-		switch (item.getItemId()) {
-			case R.id.set_labels:
-				m_activity.editArticleLabels(article);
-				return true;
-			case R.id.article_set_note:
-				m_activity.editArticleNote(article);
-				return true;
-			case R.id.headlines_article_unread:
-				article.unread = !article.unread;
-				m_activity.saveArticleUnread(article);
-				m_adapter.notifyItemChanged(position);
-				return true;
-			case R.id.headlines_article_link_copy:
-				m_activity.copyToClipboard(article.link);
-				return true;
-			case R.id.headlines_article_link_open:
-				m_activity.openUri(Uri.parse(article.link));
-
-				if (article.unread) {
-					article.unread = false;
-					m_activity.saveArticleUnread(article);
-
-					m_adapter.notifyItemChanged(position);
-				}
-				return true;
-			case R.id.headlines_share_article:
-				m_activity.shareArticle(article);
-				return true;
-			case R.id.catchup_above:
-				if (true) {
-
-					final Article fa = article;
-
-					AlertDialog.Builder builder = new AlertDialog.Builder(
-							m_activity)
-							.setMessage(R.string.confirm_catchup_above)
-							.setPositiveButton(R.string.dialog_ok,
-									new Dialog.OnClickListener() {
-										public void onClick(DialogInterface dialog,
-															int which) {
-
-											catchupAbove(fa);
-
-										}
-									})
-							.setNegativeButton(R.string.dialog_cancel,
-									new Dialog.OnClickListener() {
-										public void onClick(DialogInterface dialog,
-															int which) {
-
-										}
-									});
-
-					AlertDialog dialog = builder.create();
-					dialog.show();
-				}
-				return true;
-			default:
-				Log.d(TAG, "onArticleMenuItemSelected, unhandled id=" + item.getItemId());
-				return false;
-		}
-	}
-
-	private void catchupAbove(Article article) {
-		ArticleList articles = getAllArticles();
-		ArticleList tmp = new ArticleList();
-		for (Article a : articles) {
-            if (article.id == a.id)
-                break;
-
-            if (a.unread) {
-                a.unread = false;
-                tmp.add(a);
+                if (!onArticleMenuItemSelected(item, article, info.position))
+                    return super.onContextItemSelected(item);
+            } catch (IndexOutOfBoundsException e) {
+                e.printStackTrace();
             }
         }
-		if (tmp.size() > 0) {
-            m_activity.toggleArticlesUnread(tmp);
-            //updateHeadlines();
-        }
-		m_adapter.notifyDataSetChanged();
-	}
 
-	public boolean onContextItemSelected(MenuItem item) {
-		AdapterContextMenuInfo info = (AdapterContextMenuInfo) item
-				.getMenuInfo();
-
-		if (info != null) {
-
-			Article article = getArticleAtPosition(info.position - m_adapter.getHeaderCount());
-
-			if (!onArticleMenuItemSelected(item, article, info.position))
-				return super.onContextItemSelected(item);
-		}
-
-		return super.onContextItemSelected(item);
-	}
+        Log.d(TAG, "onContextItemSelected, unhandled id=" + item.getItemId());
+        return super.onContextItemSelected(item);
+    }
 
     public HeadlinesFragment() {
         super();
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            Transition fade = new Fade();
+        Transition fade = new Fade();
 
-            setEnterTransition(fade);
-            setReenterTransition(fade);
-        }
+        setEnterTransition(fade);
+        setReenterTransition(fade);
     }
 
-	@Override
-	public void onCreateContextMenu(ContextMenu menu, View v,
-	    ContextMenuInfo menuInfo) {
+    @Override
+    public void onCreateContextMenu(ContextMenu menu, View v,
+                                    ContextMenuInfo menuInfo) {
 
-		getActivity().getMenuInflater().inflate(R.menu.context_headlines, menu);
+        getActivity().getMenuInflater().inflate(R.menu.context_headlines, menu);
 
-		menu.findItem(R.id.set_labels).setEnabled(m_activity.getApiLevel() >= 1);
-		menu.findItem(R.id.article_set_note).setEnabled(m_activity.getApiLevel() >= 1);
+        AdapterView.AdapterContextMenuInfo info = (AdapterView.AdapterContextMenuInfo) menuInfo;
 
-		super.onCreateContextMenu(menu, v, menuInfo);
-	}
+        Article article = m_adapter.getCurrentList().get(info.position);
 
-	@Override
-	public void onCreate(Bundle savedInstanceState) {
-		super.onCreate(savedInstanceState);
+        menu.setHeaderTitle(article.title);
 
-		setRetainInstance(true);
+        menu.findItem(R.id.article_set_labels).setEnabled(m_activity.getApiLevel() >= 1);
+        menu.findItem(R.id.article_edit_note).setEnabled(m_activity.getApiLevel() >= 1);
 
-		Glide.get(getContext()).clearMemory();
-	}
+        super.onCreateContextMenu(menu, v, menuInfo);
+    }
 
-	@Override
-	public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
 
         if (savedInstanceState != null) {
-            if (m_activity instanceof DetailActivity) {
-                m_articles = ((DetailActivity)m_activity).m_articles;
-            }
-		}
-
-		String headlineMode = m_prefs.getString("headline_mode", "HL_DEFAULT");
-
-        if ("HL_COMPACT".equals(headlineMode) || "HL_COMPACT_NOIMAGES".equals(headlineMode))
-            m_compactLayoutMode = true;
-
-		DisplayMetrics metrics = new DisplayMetrics();
-		getActivity().getWindowManager().getDefaultDisplay().getMetrics(metrics);
-		m_maxImageSize = (int) (128 * metrics.density + 0.5);
-
-		Log.d(TAG, "maxImageSize=" + m_maxImageSize);
-
-		View view = inflater.inflate(R.layout.fragment_headlines, container, false);
-
-		m_swipeLayout = view.findViewById(R.id.headlines_swipe_container);
-
-	    m_swipeLayout.setOnRefreshListener(new SwipeRefreshLayout.OnRefreshListener() {
-			@Override
-			public void onRefresh() {
-				refresh(false, true);
-			}
-		});
-
-		m_list = view.findViewById(R.id.headlines_list);
-		registerForContextMenu(m_list);
-
-		m_layoutManager = new LinearLayoutManager(m_activity.getApplicationContext());
-		m_list.setLayoutManager(m_layoutManager);
-		m_list.setItemAnimator(new DefaultItemAnimator());
-		m_list.addItemDecoration(new DividerItemDecoration(m_list.getContext(), m_layoutManager.getOrientation()));
-
-		ArticleListAdapter adapter = new ArticleListAdapter(getActivity(), R.layout.headlines_row, m_articles);
-
-		m_adapter = new HeaderViewRecyclerAdapter(adapter);
-
-		m_list.setAdapter(m_adapter);
-
-		if (m_prefs.getBoolean("headlines_swipe_to_dismiss", true) && !m_prefs.getBoolean("headlines_mark_read_scroll", false) ) {
-
-			ItemTouchHelper swipeHelper = new ItemTouchHelper(new ItemTouchHelper.SimpleCallback(0, ItemTouchHelper.RIGHT) {
-
-				@Override
-				public boolean onMove(RecyclerView recyclerView, RecyclerView.ViewHolder viewHolder, RecyclerView.ViewHolder target) {
-					return false;
-				}
-
-				@Override
-				public int getSwipeDirs(RecyclerView recyclerView, RecyclerView.ViewHolder viewHolder) {
-
-					int position = viewHolder.getAdapterPosition() - m_adapter.getHeaderCount();
-
-					Article article = getArticleAtPosition(position);
-
-					if (article == null || article.id < 0)
-						return 0;
-
-					return super.getSwipeDirs(recyclerView, viewHolder);
-				}
-
-				@Override
-				public void onSwiped(RecyclerView.ViewHolder viewHolder, int direction) {
-
-					final int adapterPosition = viewHolder.getAdapterPosition();
-					final int position = adapterPosition - m_adapter.getHeaderCount();
-
-					try {
-						final Article article = getArticleAtPosition(position);
-						final boolean wasUnread;
-
-						if (article != null && article.id > 0) {
-							if (article.unread) {
-								wasUnread = true;
-
-								article.unread = false;
-								m_activity.saveArticleUnread(article);
-							} else {
-								wasUnread = false;
-							}
-
-							m_articles.remove(position);
-							m_adapter.notifyDataSetChanged();
-
-							Snackbar.make(m_list, R.string.headline_undo_row_prompt, Snackbar.LENGTH_LONG)
-									.setAction(getString(R.string.headline_undo_row_button), new OnClickListener() {
-										@Override
-										public void onClick(View v) {
-
-											if (wasUnread) {
-												article.unread = true;
-												m_activity.saveArticleUnread(article);
-											}
-
-											m_articles.add(position, article);
-											m_adapter.notifyItemInserted(adapterPosition);
-											m_adapter.notifyItemRangeChanged(adapterPosition, 1);
-										}
-									}).show();
-
-						}
-
-					} catch (Exception e) {
-						e.printStackTrace();
-					}
-				}
-			});
-
-			swipeHelper.attachToRecyclerView(m_list);
-
-		}
-
-		m_list.setOnScrollListener(new RecyclerView.OnScrollListener() {
-			@Override
-			public void onScrollStateChanged(RecyclerView recyclerView, int newState) {
-				super.onScrollStateChanged(recyclerView, newState);
-
-				/*if (newState != RecyclerView.SCROLL_STATE_IDLE) {
-
-					try {
-						if (m_mediaPlayer != null && m_mediaPlayer.isPlaying()) {
-							m_mediaPlayer.pause();
-						}
-					} catch (IllegalStateException e) {
-						// i guess it was already released, oh well
-					}
-
-				}*/
-
-				if (newState == RecyclerView.SCROLL_STATE_IDLE && m_prefs.getBoolean("headlines_mark_read_scroll", false)) {
-					if (!m_readArticles.isEmpty()) {
-						m_activity.toggleArticlesUnread(m_readArticles);
-						m_readArticles.clear();
-
-						new Handler().postDelayed(new Runnable() {
-							@Override
-							public void run() {
-								m_activity.refresh(false);
-							}
-						}, 100);
-					}
-				}
-			}
-
-			@Override
-			public void onScrolled(RecyclerView recyclerView, int dx, int dy) {
-				super.onScrolled(recyclerView, dx, dy);
-
-				int firstVisibleItem = m_layoutManager.findFirstVisibleItemPosition();
-				int lastVisibleItem = m_layoutManager.findLastVisibleItemPosition();
-
-				//Log.d(TAG, "onScrolled: FVI=" + firstVisibleItem + " LVI=" + lastVisibleItem);
-
-				if (m_prefs.getBoolean("headlines_mark_read_scroll", false) && firstVisibleItem > m_adapter.getHeaderCount()) {
-
-					if (firstVisibleItem <= m_articles.size() + m_adapter.getHeaderCount()) {
-
-						Article a = getArticleAtPosition(firstVisibleItem - m_adapter.getHeaderCount() - 1);
-
-						if (a != null && a.unread) {
-							Log.d(TAG, "title=" + a.title);
-
-							a.unread = false;
-							m_readArticles.add(a);
-							if (m_feed != null) m_feed.unread--;
-						}
-					}
-				}
-
-				if (!m_refreshInProgress && !m_lazyLoadDisabled && lastVisibleItem >= m_articles.size() - 5) {
-					m_refreshInProgress = true;
-					new Handler().postDelayed(new Runnable() {
-						@Override
-						public void run() {
-							refresh(true);
-						}
-					}, 100);
-				}
-
-			}
-		});
-
-        if (m_activity.isSmallScreen() && m_feed != null) {
-            m_activity.setTitle(m_feed.title);
+            m_feed = savedInstanceState.getParcelable("m_feed");
+            m_searchQuery = savedInstanceState.getString("m_searchQuery");
+            m_compactLayoutMode = savedInstanceState.getBoolean("m_compactLayoutMode");
+            m_splitLayoutMode = savedInstanceState.getBoolean("m_splitLayoutMode");
         }
 
-		Log.d(TAG, "onCreateView, feed=" + m_feed);
+        setRetainInstance(true);
 
-		return view;
-	}
+        Glide.get(getContext()).clearMemory();
+    }
 
-	@Override
-	public void onResume() {
-		super.onResume();
+    @Override
+    public void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
 
-		//if (m_adapter != null) m_adapter.notifyDataSetChanged();
+        out.putParcelable("m_feed", m_feed);
+        out.putString("m_searchQuery", m_searchQuery);
+        out.putBoolean("m_compactLayoutMode", m_compactLayoutMode);
+        out.putBoolean("m_splitLayoutMode", m_splitLayoutMode);
+    }
 
-		if (m_activeArticle != null) {
-			setActiveArticle(m_activeArticle);
-		}
+    @Override
+    public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
+        Log.d(TAG, "onCreateView");
 
-        if (m_articles.size() == 0) {
+        m_headlinesFragmentModel = new ViewModelProvider(this).get(HeadlinesFragmentModel.class);
+
+        String headlineMode = m_prefs.getString("headline_mode", "HL_DEFAULT");
+
+        if ("HL_COMPACT".equals(headlineMode) || "HL_COMPACT_NOIMAGES".equals(headlineMode) || "HL_COMPACT_FEED_IMAGES".equals(headlineMode))
+            m_compactLayoutMode = true;
+
+        if ("HL_SPLIT".equals(headlineMode))
+            m_splitLayoutMode = true;
+
+        DisplayMetrics metrics = new DisplayMetrics();
+        getActivity().getWindowManager().getDefaultDisplay().getMetrics(metrics);
+
+        View view = inflater.inflate(R.layout.fragment_headlines, container, false);
+
+        m_swipeLayout = view.findViewById(R.id.headlines_swipe_container);
+
+        // see below re: viewpager2
+        if (!(m_activity instanceof DetailActivity))
+            m_swipeLayout.setOnRefreshListener(() -> refresh(false));
+        else
+            m_swipeLayout.setEnabled(false);
+
+        m_list = view.findViewById(R.id.headlines_list);
+        registerForContextMenu(m_list);
+
+        m_layoutManager = new LinearLayoutManager(m_activity.getApplicationContext());
+        m_list.setLayoutManager(m_layoutManager);
+        m_list.setItemAnimator(new DefaultItemAnimator());
+
+        m_adapter = new ArticleListAdapter();
+        m_list.setAdapter(m_adapter);
+
+        // Refresh whenever the in-memory article list is empty. Previously this
+        // was gated on `savedInstanceState == null` to avoid double-fetching on
+        // rotation, but that also suppressed the refresh after process death,
+        // when Android restores the activity with a saved Bundle even though
+        // ArticleModel has been reconstructed empty.
+        if (Application.getArticles().isEmpty()) {
             refresh(false);
         }
 
-		m_activity.invalidateOptionsMenu();
-	}
+        // we disable this because default implementationof viewpager2 does not support removing/reordering/changing items
+        // https://stackoverflow.com/questions/69368198/delete-item-in-android-viewpager2
+        if (m_prefs.getBoolean("headlines_swipe_to_dismiss", true) && !(m_activity instanceof DetailActivity)) {
 
-	@Override
-	public void onAttach(Activity activity) {
-		super.onAttach(activity);
-		m_prefs = PreferenceManager.getDefaultSharedPreferences(getActivity().getApplicationContext());
-		m_activity = (OnlineActivity) activity;
-		m_listener = (HeadlinesEventListener) activity;
-	}
+            ItemTouchHelper swipeHelper = new ItemTouchHelper(new ItemTouchHelper.SimpleCallback(0, ItemTouchHelper.LEFT | ItemTouchHelper.RIGHT) {
 
-	public void refresh(boolean append) {
-		refresh(append, false);
-	}
+                @Override
+                public boolean onMove(RecyclerView recyclerView, RecyclerView.ViewHolder viewHolder, RecyclerView.ViewHolder target) {
+                    return false;
+                }
 
-	@SuppressWarnings({ "serial" })
-	public void refresh(final boolean append, boolean userInitiated) {
-		m_articles.stripFooters();
-		m_adapter.notifyDataSetChanged();
+                @Override
+                public int getSwipeDirs(RecyclerView recyclerView, RecyclerView.ViewHolder viewHolder) {
 
-		if (!append) m_lazyLoadDisabled = false;
+                    int position = viewHolder.getBindingAdapterPosition();
 
-		if (m_activity != null && isAdded() && m_feed != null) {
-			m_refreshInProgress = true;
+                    try {
+                        Article article = Application.getArticles().get(position);
 
-			if (m_swipeLayout != null) m_swipeLayout.setRefreshing(true);
+                        if (article == null || article.id < 0)
+                            return 0;
+                    } catch (IndexOutOfBoundsException e) {
+                        return 0;
+                    }
 
-			if (!append) {
-				m_activity.getSupportActionBar().show();
-				m_articles.clear();
-				m_adapter.notifyDataSetChanged();
-			} else {
-				if (!(m_activity instanceof DetailActivity)) {
-					m_articles.add(new Article(Article.TYPE_LOADMORE));
-					m_adapter.notifyDataSetChanged();
-				}
-			}
+                    return super.getSwipeDirs(recyclerView, viewHolder);
+                }
 
-			final String sessionId = m_activity.getSessionId();
-			final boolean isCat = m_feed.is_cat;
+                @Override
+                public void onSwiped(RecyclerView.ViewHolder viewHolder, int direction) {
 
-			@SuppressLint("StaticFieldLeak") HeadlinesRequest req = new HeadlinesRequest(getActivity().getApplicationContext(), m_activity, m_feed, m_articles) {
-				@Override
-				protected void onProgressUpdate(Integer... progress) {
-					m_activity.setProgress(Math.round((((float) progress[0] / (float) progress[1]) * 10000)));
-				}
+                    final int adapterPosition = viewHolder.getBindingAdapterPosition();
 
-				@Override
-				protected void onPostExecute(JsonElement result) {
-					if (isDetached() || !isAdded()) return;
+                    try {
+                        final Article article = Application.getArticles().get(adapterPosition);
+                        final boolean wasUnread;
 
-					super.onPostExecute(result);
-					m_adapter.notifyDataSetChanged();
+                        if (article != null && article.id > 0) {
+                            if (article.unread) {
+                                wasUnread = true;
 
-					if (m_swipeLayout != null) m_swipeLayout.setRefreshing(false);
+                                article.unread = false;
+                                m_activity.saveArticleUnread(article);
+                            } else {
+                                wasUnread = false;
+                            }
 
-					//m_adapter.removeAllFooterViews();
-					m_refreshInProgress = false;
+                            List<Article> tmpRemove = new ArrayList<>(Application.getArticles());
+                            tmpRemove.remove(adapterPosition);
 
-					if (result != null) {
+                            Application.getArticlesModel().update(tmpRemove);
 
-						if (m_activeArticle != null && !m_articles.containsId(m_activeArticle.id)) {
-							m_activeArticle = null;
-						}
+                            Snackbar.make(m_list, R.string.headline_undo_row_prompt, Snackbar.LENGTH_LONG)
+                                    .setAction(getString(R.string.headline_undo_row_button), v -> {
 
-						if (m_firstIdChanged) {
-							m_lazyLoadDisabled = true;
+                                        if (wasUnread) {
+                                            article.unread = true;
+                                            m_activity.saveArticleUnread(article);
+                                        }
 
-							//Log.d(TAG, "first id changed, disabling lazy load");
+                                        List<Article> tmpInsert = new ArrayList<>(Application.getArticles());
+                                        tmpInsert.add(adapterPosition, article);
 
-							if (m_activity.isSmallScreen() || !m_activity.isPortrait()) {
+                                        Application.getArticlesModel().update(tmpInsert);
+                                    }).show();
 
-								Snackbar.make(getView(), R.string.headlines_row_top_changed, Snackbar.LENGTH_LONG)
-										.setAction(R.string.reload, new OnClickListener() {
-											@Override
-											public void onClick(View v) {
-												refresh(false);
-											}
-										}).show();
-							}
-						}
+                        }
 
-						if (m_amountLoaded < Integer.valueOf(m_prefs.getString("headlines_request_size", "15"))) {
-							//Log.d(TAG, "amount loaded < request size, disabling lazy load");
-							m_lazyLoadDisabled = true;
-						}
+                    } catch (Exception e) {
+                        e.printStackTrace();
+                    }
+                }
+            });
 
-						HeadlinesFragment.this.m_firstId = m_firstId;
+            swipeHelper.attachToRecyclerView(m_list);
 
-						m_adapter.notifyDataSetChanged();
-						m_listener.onHeadlinesLoaded(append);
+        }
 
-					} else {
-						m_lazyLoadDisabled = true;
+        m_list.setOnScrollListener(new RecyclerView.OnScrollListener() {
+            @Override
+            public void onScrollStateChanged(@NonNull RecyclerView recyclerView, int newState) {
+                super.onScrollStateChanged(recyclerView, newState);
 
-						if (m_lastError == ApiCommon.ApiError.LOGIN_FAILED) {
-							m_activity.login(true);
-						} else {
-							if (m_lastErrorMessage != null) {
-								m_activity.toast(getString(getErrorMessage()) + "\n" + m_lastErrorMessage);
-							} else {
-								m_activity.toast(getErrorMessage());
-							}
-						}
-					}
+                ArticleModel model = Application.getArticlesModel();
 
-					if (!(m_activity instanceof DetailActivity)) {
-						m_articles.add(new Article(Article.TYPE_AMR_FOOTER));
-						m_adapter.notifyDataSetChanged();
-					}
-				}
-			};
+                if (newState == RecyclerView.SCROLL_STATE_IDLE) {
+                    if (!m_readArticles.isEmpty() && !m_isLazyLoading && !model.isLoading() && m_prefs.getBoolean("headlines_mark_read_scroll", false)) {
+                        Log.d(TAG, "marking articles as read, count=" + m_readArticles.size());
 
-			int skip = 0;
+                        // since we clear the list after we send the batch to mark as read, we need to pass a cloned arraylist here,
+                        // otherwise nothing would get marked as read when async operation completes
+                        m_activity.setArticlesUnread(new ArrayList<>(m_readArticles), Article.UPDATE_SET_FALSE);
 
-			if (append) {
-				// adaptive, all_articles, marked, published, unread
-				String viewMode = m_activity.getViewMode();
-				int numUnread = 0;
-				int numAll = m_articles.size();
+                        m_readArticles.clear();
 
-				for (Article a : m_articles) {
-					if (a.unread) ++numUnread;
-				}
+                        new Handler(Looper.getMainLooper()).postDelayed(() -> m_activity.refresh(false), 100);
+                    }
+                }
+            }
 
-				if ("marked".equals(viewMode)) {
-					skip = numAll;
-				} else if ("published".equals(viewMode)) {
-					skip = numAll;
-				} else if ("unread".equals(viewMode)) {
-					skip = numUnread;
-				} else if (m_searchQuery != null && m_searchQuery.length() > 0) {
-					skip = numAll;
-				} else if ("adaptive".equals(viewMode)) {
-					skip = numUnread > 0 ? numUnread : numAll;
-				} else {
-					skip = numAll;
-				}
-			}
+            @Override
+            public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
+                super.onScrolled(recyclerView, dx, dy);
 
-			final int fskip = skip;
+                int firstVisibleItem = m_layoutManager.findFirstVisibleItemPosition();
+                int lastVisibleItem = m_layoutManager.findLastVisibleItemPosition();
 
-			final boolean allowForceUpdate = m_activity.getApiLevel() >= 9 &&
-					!m_feed.is_cat && m_feed.id > 0 && !append && userInitiated &&
-					skip == 0;
+                // Log.d(TAG, "onScrolled: FVI=" + firstVisibleItem + " LVI=" + lastVisibleItem);
 
-			Log.d(TAG, "allowForceUpdate=" + allowForceUpdate + " userInitiated=" + userInitiated);
+                if (m_prefs.getBoolean("headlines_mark_read_scroll", false)) {
+                    for (int i = 0; i < firstVisibleItem; i++) {
+                        try {
+                            Article article = Application.getArticles().get(i);
 
-			req.setOffset(skip);
+                            if (article.unread && !m_readArticles.contains(article))
+                                m_readArticles.add(new Article(article));
 
-			HashMap<String,String> map = new HashMap<String,String>() {
-				{
-					put("op", "getHeadlines");
-					put("sid", sessionId);
-					put("feed_id", String.valueOf(m_feed.id));
-                    put("show_excerpt", "true");
-                    put("excerpt_length", String.valueOf(CommonActivity.EXCERPT_MAX_LENGTH));
-					put("show_content", "true");
-					put("include_attachments", "true");
-					put("view_mode", m_activity.getViewMode());
-					put("limit", m_prefs.getString("headlines_request_size", "15"));
-					put("offset", String.valueOf(0));
-					put("skip", String.valueOf(fskip));
-					put("include_nested", "true");
-                    put("has_sandbox", "true");
-					put("order_by", m_activity.getSortMode());
+                        } catch (IndexOutOfBoundsException e) {
+                            e.printStackTrace();
+                        }
+                    }
 
-					if (m_prefs.getBoolean("enable_image_downsampling", false)) {
-						if (m_prefs.getBoolean("always_downsample_images", false) || !m_activity.isWifiConnected()) {
-							put("resize_width", String.valueOf(m_activity.getResizeWidth()));
-						}
-					}
+                    // Log.d(TAG, "pending to auto mark as read count=" + m_readArticles.size());
+                }
 
-					if (isCat) put("is_cat", "true");
+                ArticleModel model = Application.getArticlesModel();
 
-					if (allowForceUpdate) {
-						put("force_update", "true");
-					}
+                if (dy > 0 && !m_isLazyLoading && !model.isLoading() && model.isLazyLoadEnabled() &&
+                        lastVisibleItem >= Application.getArticles().size() - 5) {
 
-					if (m_searchQuery != null && m_searchQuery.length() != 0) {
-						put("search", m_searchQuery);
-						put("search_mode", "");
-						put("match_on", "both");
-					}
+                    Log.d(TAG, "attempting to lazy load more articles (onScrolled)...");
 
-					if (m_firstId > 0) put("check_first_id", String.valueOf(m_firstId));
+                    m_isLazyLoading = true;
 
-					if (m_activity.getApiLevel() >= 12) {
-						put("include_header", "true");
-					}
-				}
-			};
+                    // Capture current feed to prevent race condition if user switches feeds before handler fires
+                    final Feed feedToLoad = m_feed;
 
-            Log.d(TAG, "[HP] request more headlines, firstId=" + m_firstId);
+                    // this has to be dispatched delayed, consequent adapter updates are forbidden in scroll handler
+                    new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                        if (feedToLoad.equals(m_feed)) {
+                            refresh(true);
+                        }
+                    }, 250);
+                }
+            }
+        });
 
-			req.execute(map);
-		}
-	}
+        ArticleModel model = Application.getArticlesModel();
 
-	static class ArticleViewHolder extends RecyclerView.ViewHolder {
-		public View view;
-		public Article article;
+        model.getIsLoading().observe(getViewLifecycleOwner(), isLoading -> {
+            Log.d(TAG, "observed headlines isLoading=" + isLoading + " lazyLoadEnabled=" + model.isLazyLoadEnabled());
 
-		public TextView titleView;
-		public TextView feedTitleView;
-		public ImageView markedView;
-		public ImageView scoreView;
-		public ImageView publishedView;
-		public TextView excerptView;
-		public ImageView flavorImageView;
-		public ImageView flavorVideoKindView;
-		public TextView authorView;
-		public TextView dateView;
-		public CheckBox selectionBoxView;
-		public ImageView menuButtonView;
-		public ViewGroup flavorImageHolder;
-		public ProgressBar flavorImageLoadingBar;
+            if (m_swipeLayout != null)
+                m_swipeLayout.setRefreshing(isLoading);
+        });
+
+        // this gets notified on loading %
+        model.getLoadingProgress().observe(getViewLifecycleOwner(), progress -> {
+            Log.d(TAG, "observed headlines loading progress=" + progress);
+
+            m_listener.onHeadlinesLoadingProgress(progress);
+        });
+
+        // this gets notified if active article changes
+        model.getActive().observe(getViewLifecycleOwner(), (activeArticle) -> {
+            Log.d(TAG, "observed active article=" + activeArticle);
+
+            if (activeArticle != null) {
+
+                // we can't be sure scrollToArticle() below actually does anything in DetailView because our fragment might be invisible in some layouts
+                // so we also trigger lazy load on active article change
+                if (m_activity instanceof DetailActivity) {
+                    int position = Application.getArticles().indexOf(activeArticle);
+
+                    if (!m_isLazyLoading && !model.isLoading() && model.isLazyLoadEnabled() &&
+                            position >= Application.getArticles().size() - 5) {
+
+                        Log.d(TAG, "attempting to lazy load more articles (observed active article change)...");
+
+                        m_isLazyLoading = true;
+
+                        // Capture current feed to prevent race condition if user switches feeds before handler fires
+                        final Feed feedToLoad = m_feed;
+
+                        // this has to be dispatched delayed, consequent adapter updates are forbidden in scroll handler
+                        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                            if (feedToLoad.equals(m_feed)) {
+                                refresh(true);
+                            }
+                        }, 250);
+                    }
+                }
+
+                scrollToArticle(activeArticle);
+            }
+        });
+
+        // this gets notified on network update
+        model.getUpdatesData().observe(getViewLifecycleOwner(), lastUpdate -> {
+            if (lastUpdate > 0) {
+                List<Article> tmp = new ArrayList<>(model.getArticles().getValue());
+
+                Log.d(TAG, "observed headlines last update=" + lastUpdate + " article count=" + tmp.size());
+
+                if (m_prefs.getBoolean("headlines_mark_read_scroll", false))
+                    tmp.add(new Article(Article.TYPE_AMR_FOOTER));
+
+                final boolean appended = model.getAppend();
+
+                // Reset lazy loading flag immediately when we receive new data, not after UI update
+                // This prevents a race condition where the flag stays true while scrolling during UI update
+                m_isLazyLoading = false;
+
+                m_adapter.submitList(tmp, () -> {
+                    if (!appended)
+                        m_list.scrollToPosition(0);
+
+                    m_listener.onHeadlinesLoaded(appended);
+                });
+
+                if (model.getFirstIdChanged() && getView() != null)
+                    Snackbar.make(getView(), R.string.headlines_row_top_changed, Snackbar.LENGTH_LONG)
+                            .setAction(R.string.reload, v -> refresh(false)).show();
+
+                if (model.getLastError() != null && model.getLastError() != ApiCommon.ApiError.SUCCESS) {
+
+                    m_isLazyLoading = false;
+
+                    if (model.getLastError() == ApiCommon.ApiError.LOGIN_FAILED) {
+                        m_activity.login();
+                        return;
+                    }
+
+                    m_listener.onHeadlinesLoaded(appended);
+
+                    if (model.getLastErrorMessage() != null) {
+                        m_activity.toast(m_activity.getString(model.getErrorMessage()) + "\n" + model.getLastErrorMessage());
+                    } else {
+                        m_activity.toast(model.getErrorMessage());
+                    }
+                }
+            }
+        });
+
+        // loaded articles might get modified for all sorts of reasons
+        model.getArticles().observe(getViewLifecycleOwner(), articles -> {
+            Log.d(TAG, "observed headlines article list size=" + articles.size());
+
+            List<Article> tmp = new ArrayList<>(articles);
+
+            if (m_prefs.getBoolean("headlines_mark_read_scroll", false))
+                tmp.add(new Article(Article.TYPE_AMR_FOOTER));
+
+            m_adapter.submitList(tmp);
+        });
+
+        return view;
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+
+        Log.d(TAG, "onResume");
+
+        syncToSharedArticles();
+
+        m_activity.invalidateOptionsMenu();
+    }
+
+    @Override
+    public void onAttach(Activity activity) {
+        super.onAttach(activity);
+        m_prefs = PreferenceManager.getDefaultSharedPreferences(getActivity().getApplicationContext());
+        m_activity = (OnlineActivity) activity;
+        m_listener = (HeadlinesEventListener) activity;
+    }
+
+    public void refresh(final boolean append) {
+        ArticleModel model = Application.getArticlesModel();
+
+        // we do not support non-append refreshes while in DetailActivity because of viewpager2
+        if (m_activity instanceof DetailActivity && !append)
+            return;
+
+        if (!append) {
+            model.setActive(null);
+            model.setSelection(ArticleModel.ArticlesSelection.NONE);
+        }
+
+        model.startLoading(append, m_feed, m_activity.getResizeWidth());
+    }
+
+    static class ArticleViewHolder extends RecyclerView.ViewHolder {
+        public View view;
+
+        public TextView titleView;
+        public TextView feedTitleView;
+        public MaterialButton markedView;
+        public MaterialButton scoreView;
+        public MaterialButton publishedView;
+        public TextView excerptView;
+        public ImageView flavorImageView;
+        public ImageView flavorVideoKindView;
+        public TextView authorView;
+        public TextView dateView;
+        public CheckBox selectionBoxView;
+        public MaterialButton menuButtonView;
+        public ViewGroup flavorImageHolder;
+        public ProgressBar flavorImageLoadingBar;
         public View headlineFooter;
         public ImageView textImage;
         public ImageView textChecked;
-		public View headlineHeader;
-		public View flavorImageOverflow;
-		public TextureView flavorVideoView;
-		public ImageView attachmentsView;
-		//public int position;
-		public boolean flavorImageEmbedded;
-		public ProgressTarget<String, GlideDrawable> flavorProgressTarget;
-
-		public ArticleViewHolder(View v) {
-			super(v);
-
-			view = v;
-
-			view.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
-				@Override
-				public boolean onPreDraw() {
-					View flavorImage = view.findViewById(R.id.flavor_image);
-
-					if (flavorImage != null) {
-						article.flavorViewHeight = flavorImage.getMeasuredHeight();
-					}
-
-					return true;
-				}
-			});
-
-			titleView = v.findViewById(R.id.title);
-
-			feedTitleView = v.findViewById(R.id.feed_title);
-			markedView = v.findViewById(R.id.marked);
-			scoreView = v.findViewById(R.id.score);
-			publishedView = v.findViewById(R.id.published);
-			excerptView = v.findViewById(R.id.excerpt);
-			flavorImageView = v.findViewById(R.id.flavor_image);
-			flavorVideoKindView = v.findViewById(R.id.flavor_video_kind);
-			authorView = v.findViewById(R.id.author);
-			dateView = v.findViewById(R.id.date);
-			selectionBoxView = v.findViewById(R.id.selected);
-			menuButtonView = v.findViewById(R.id.article_menu_button);
-			flavorImageHolder = v.findViewById(R.id.flavorImageHolder);
-			flavorImageLoadingBar = v.findViewById(R.id.flavorImageLoadingBar);
-			headlineFooter = v.findViewById(R.id.headline_footer);
-			textImage = v.findViewById(R.id.text_image);
-			textChecked = v.findViewById(R.id.text_checked);
-			headlineHeader = v.findViewById(R.id.headline_header);
-			flavorImageOverflow = v.findViewById(R.id.gallery_overflow);
-			flavorVideoView = v.findViewById(R.id.flavor_video);
-			attachmentsView = v.findViewById(R.id.attachments);
-
-			if (flavorImageView != null && flavorImageLoadingBar != null) {
-				flavorProgressTarget = new FlavorProgressTarget<>(new GlideDrawableImageViewTarget(flavorImageView), flavorImageLoadingBar);
-			}
-		}
-
-		public void clearAnimation() {
-			view.clearAnimation();
-		}
-	}
-
-	private static class FlavorProgressTarget<Z> extends ProgressTarget<String, Z> {
-		private final ProgressBar progress;
-		public FlavorProgressTarget(Target<Z> target, ProgressBar progress) {
-			super(target);
-			this.progress = progress;
-		}
-
-		@Override public float getGranualityPercentage() {
-			return 0.1f; // this matches the format string for #text below
-		}
-
-		@Override protected void onConnecting() {
-			progress.setIndeterminate(true);
-			progress.setVisibility(View.VISIBLE);
-		}
-		@Override protected void onDownloading(long bytesRead, long expectedLength) {
-			progress.setIndeterminate(false);
-			progress.setProgress((int)(100 * bytesRead / expectedLength));
-		}
-		@Override protected void onDownloaded() {
-			progress.setIndeterminate(true);
-		}
-		@Override protected void onDelivered() {
-			progress.setVisibility(View.INVISIBLE);
-		}
-	}
-
-	private class ArticleListAdapter extends RecyclerView.Adapter<ArticleViewHolder>  {
-		private ArrayList<Article> items;
-
-		public static final int VIEW_NORMAL = 0;
-		public static final int VIEW_UNREAD = 1;
-		public static final int VIEW_SELECTED = 2;
-		public static final int VIEW_SELECTED_UNREAD = 3;
-		public static final int VIEW_LOADMORE = 4;
-		public static final int VIEW_AMR_FOOTER = 5;
-
-		public static final int VIEW_COUNT = VIEW_AMR_FOOTER + 1;
-
-		private final Integer[] origTitleColors = new Integer[VIEW_COUNT];
-		private final int titleHighScoreUnreadColor;
-
-        private ColorGenerator m_colorGenerator = ColorGenerator.DEFAULT;
-        private TextDrawable.IBuilder m_drawableBuilder = TextDrawable.builder().round();
-
-		boolean flavorImageEnabled;
-		private int m_minimumHeightToEmbed;
-		boolean m_youtubeInstalled;
-		private int m_screenHeight;
-		private int m_lastAddedPosition;
-
-		private final ConnectivityManager m_cmgr;
-
-		private boolean canShowFlavorImage() {
-			if (flavorImageEnabled) {
-				if (m_prefs.getBoolean("headline_images_wifi_only", false)) {
-					// why do i have to get this service every time instead of using a member variable :(
-					NetworkInfo wifi = m_cmgr.getNetworkInfo(ConnectivityManager.TYPE_WIFI);
-
-					if (wifi != null)
-						return wifi.isConnected();
-
-				} else {
-					return true;
-				}
-			}
-
-			return false;
-		}
-
-		public ArticleListAdapter(Context context, int textViewResourceId, ArrayList<Article> items) {
-			super();
-			this.items = items;
-
-			Display display = m_activity.getWindowManager().getDefaultDisplay();
-			Point size = new Point();
-			display.getSize(size);
-			m_minimumHeightToEmbed = size.y/3;
-			m_screenHeight = size.y;
-
-			String headlineMode = m_prefs.getString("headline_mode", "HL_DEFAULT");
-			flavorImageEnabled = "HL_DEFAULT".equals(headlineMode) || "HL_COMPACT".equals(headlineMode);
-
-			m_cmgr = (ConnectivityManager) m_activity.getSystemService(Context.CONNECTIVITY_SERVICE);
-
-			Theme theme = context.getTheme();
-			TypedValue tv = new TypedValue();
-			theme.resolveAttribute(R.attr.headlineTitleHighScoreUnreadTextColor, tv, true);
-			titleHighScoreUnreadColor = tv.data;
-
-			List<ApplicationInfo> packages = m_activity.getPackageManager().getInstalledApplications(0);
-			for (ApplicationInfo pi : packages) {
-				if (pi.packageName.equals("com.google.android.youtube")) {
-					m_youtubeInstalled = true;
-					break;
-				}
-			}
-		}
-
-		@Override
-		public ArticleViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
-
-			int layoutId = m_compactLayoutMode ? R.layout.headlines_row_compact : R.layout.headlines_row;
-
-			switch (viewType) {
-				case VIEW_AMR_FOOTER:
-					layoutId = R.layout.headlines_footer;
-					break;
-				case VIEW_LOADMORE:
-					layoutId = R.layout.headlines_row_loadmore;
-					break;
-				case VIEW_UNREAD:
-					layoutId = m_compactLayoutMode ? R.layout.headlines_row_unread_compact : R.layout.headlines_row_unread;
-					break;
-				case VIEW_SELECTED:
-					layoutId = m_compactLayoutMode ? R.layout.headlines_row_selected_compact : R.layout.headlines_row;
-					break;
-				case VIEW_SELECTED_UNREAD:
-					layoutId = m_compactLayoutMode ? R.layout.headlines_row_selected_unread_compact : R.layout.headlines_row_unread;
-					break;
-			}
-
-			View v = LayoutInflater.from(parent.getContext()).inflate(layoutId, parent, false);
-
-			//registerForContextMenu(v);
-
-			return new ArticleViewHolder(v);
-		}
-
-		@Override
-		public void onBindViewHolder(final ArticleViewHolder holder, int position) {
-			holder.article = items.get(position);
-
-			int headlineFontSize = Integer.parseInt(m_prefs.getString("headlines_font_size_sp", "13"));
-			int headlineSmallFontSize = Math.max(10, Math.min(18, headlineFontSize - 2));
-
-			final Article article = holder.article;
-
-			if (article.id == Article.TYPE_AMR_FOOTER && m_prefs.getBoolean("headlines_mark_read_scroll", false)) {
-				WindowManager wm = (WindowManager) m_activity.getSystemService(Context.WINDOW_SERVICE);
-				Display display = wm.getDefaultDisplay();
-				int screenHeight = (int)(display.getHeight() * 1.5);
-
-				holder.view.setLayoutParams(new ListView.LayoutParams(ListView.LayoutParams.MATCH_PARENT, screenHeight));
-			}
-
-			// nothing else of interest for those below anyway
-			if (article.id < 0) return;
-
-			holder.view.setOnLongClickListener(new View.OnLongClickListener() {
-				@Override
-				public boolean onLongClick(View v) {
-					m_list.showContextMenuForChild(v);
-					return true;
-				}
-			});
-
-			holder.view.setOnClickListener(new OnClickListener() {
-				@Override
-				public void onClick(View v) {
-					m_listener.onArticleSelected(article);
-
-					// only set active article when it makes sense (in DetailActivity)
-					if (getActivity() instanceof DetailActivity) {
-						m_activeArticle = article;
-						m_adapter.notifyDataSetChanged();
-					}
-				}
-			});
-
-			// block footer clicks to make button/selection clicking easier
-			if (holder.headlineFooter != null) {
-				holder.headlineFooter.setOnClickListener(new OnClickListener() {
-					@Override
-					public void onClick(View view) {
-						//
-					}
-				});
-			}
-
-			if (holder.textImage != null) {
-				updateTextCheckedState(holder, article, position);
-
-				holder.textImage.setOnClickListener(new OnClickListener() {
-					@Override
-					public void onClick(View view) {
-						Log.d(TAG, "textImage : onclicked");
-
-						article.selected = !article.selected;
-
-						updateTextCheckedState(holder, article, m_list.getChildPosition(holder.view));
-
-						m_listener.onArticleListSelectionChange(getSelectedArticles());
-
-						Log.d(TAG, "num selected: " + getSelectedArticles().size());
-					}
-				});
-				ViewCompat.setTransitionName(holder.textImage, "gallery:" + article.flavorImageUri);
-
-				if (article.flavorImage != null) {
+        public View headlineHeader;
+        public View flavorImageOverflow;
+        public TextureView flavorVideoView;
+        public MaterialButton attachmentsView;
+        public TextView linkHost;
+
+        public ArticleViewHolder(View v) {
+            super(v);
+
+            view = v;
+
+            titleView = v.findViewById(R.id.title);
+
+            feedTitleView = v.findViewById(R.id.feed_title);
+            markedView = v.findViewById(R.id.marked);
+            scoreView = v.findViewById(R.id.score);
+            publishedView = v.findViewById(R.id.published);
+            excerptView = v.findViewById(R.id.excerpt);
+            flavorImageView = v.findViewById(R.id.flavor_image);
+            flavorVideoKindView = v.findViewById(R.id.flavor_video_kind);
+            authorView = v.findViewById(R.id.author);
+            dateView = v.findViewById(R.id.date);
+            selectionBoxView = v.findViewById(R.id.selected);
+            menuButtonView = v.findViewById(R.id.article_menu_button);
+            flavorImageHolder = v.findViewById(R.id.flavor_image_holder);
+            flavorImageLoadingBar = v.findViewById(R.id.flavor_image_progressbar);
+            textImage = v.findViewById(R.id.text_image);
+            textChecked = v.findViewById(R.id.text_checked);
+            headlineHeader = v.findViewById(R.id.headline_header);
+            flavorImageOverflow = v.findViewById(R.id.gallery_overflow);
+            flavorVideoView = v.findViewById(R.id.flavor_video);
+            attachmentsView = v.findViewById(R.id.attachments);
+            linkHost = v.findViewById(R.id.link_host);
+        }
+    }
+
+    private static class FlavorProgressTarget<Z> extends ProgressTarget<String, Z> {
+        private final ArticleViewHolder holder;
+
+        public FlavorProgressTarget(Target<Z> target, String model, ArticleViewHolder holder) {
+            super(target);
+            setModel(model);
+            this.holder = holder;
+        }
+
+        @Override
+        public float getGranualityPercentage() {
+            return 0.1f; // this matches the format string for #text below
+        }
+
+        @Override
+        protected void onConnecting() {
+            holder.flavorImageHolder.setVisibility(View.VISIBLE);
+
+            holder.flavorImageLoadingBar.setIndeterminate(true);
+            holder.flavorImageLoadingBar.setVisibility(View.VISIBLE);
+        }
+
+        @Override
+        protected void onDownloading(long bytesRead, long expectedLength) {
+            holder.flavorImageHolder.setVisibility(View.VISIBLE);
+
+            holder.flavorImageLoadingBar.setIndeterminate(false);
+            holder.flavorImageLoadingBar.setProgress((int) (100 * bytesRead / expectedLength));
+        }
+
+        @Override
+        protected void onDownloaded() {
+            holder.flavorImageHolder.setVisibility(View.VISIBLE);
+
+            holder.flavorImageLoadingBar.setIndeterminate(true);
+        }
+
+        @Override
+        protected void onDelivered() {
+            holder.flavorImageHolder.setVisibility(View.VISIBLE);
+
+            holder.flavorImageLoadingBar.setVisibility(View.INVISIBLE);
+        }
+    }
+
+    private class ArticleListAdapter extends ListAdapter<Article, ArticleViewHolder> {
+        public static final int VIEW_NORMAL = 0;
+        public static final int VIEW_AMR_FOOTER = 1;
+
+        private final ColorGenerator m_colorGenerator = ColorGenerator.DEFAULT;
+        private final TextDrawable.IBuilder m_drawableBuilder = TextDrawable.builder().round();
+        private final ColorStateList m_cslTertiary;
+        private final ColorStateList m_cslPrimary;
+        private final int m_colorSurfaceContainerLowest;
+        private final int m_colorSurface;
+        private final int m_colorPrimary;
+        private final int m_colorTertiary;
+        private final int m_colorSecondary;
+        private final int m_colorOnSurface;
+        private final int m_colorTertiaryContainer;
+        private final int m_colorOnTertiaryContainer;
+
+        boolean m_flavorImageEnabled;
+        private final int m_screenWidth;
+        private final int m_screenHeight;
 
-					holder.textImage.setOnLongClickListener(new View.OnLongClickListener() {
-						@Override
-						public boolean onLongClick(View v) {
-
-							openGalleryForType(article, holder, holder.textImage);
-
-							return true;
-						}
-					});
-
-				}
-			}
-
-			if (holder.titleView != null) {
-				holder.titleView.setText(Html.fromHtml(article.title));
-				holder.titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.min(21, headlineFontSize + 3));
-
-				adjustTitleTextView(article.score, holder.titleView, position);
-			}
-
-			if (holder.feedTitleView != null) {
-				if (article.feed_title != null && m_feed != null && (m_feed.is_cat || m_feed.id < 0)) {
-					holder.feedTitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, headlineSmallFontSize);
-					holder.feedTitleView.setText(article.feed_title);
-
-				} else {
-					holder.feedTitleView.setVisibility(View.GONE);
-				}
-
-			}
-
-			TypedValue tvAccent = new TypedValue();
-			m_activity.getTheme().resolveAttribute(R.attr.colorAccent, tvAccent, true);
-
-			if (holder.markedView != null) {
-				TypedValue tv = new TypedValue();
-				m_activity.getTheme().resolveAttribute(article.marked ? R.attr.ic_star : R.attr.ic_star_outline, tv, true);
-
-				holder.markedView.setImageResource(tv.resourceId);
-
-				if (article.marked)
-					holder.markedView.setColorFilter(tvAccent.data);
-				else
-					holder.markedView.setColorFilter(null);
-
-				holder.markedView.setOnClickListener(new OnClickListener() {
-
-					@Override
-					public void onClick(View v) {
-						article.marked = !article.marked;
-
-						m_adapter.notifyItemChanged(m_list.getChildPosition(holder.view));
-
-						m_activity.saveArticleMarked(article);
-					}
-				});
-			}
-
-			if (holder.scoreView != null) {
-				TypedValue tv = new TypedValue();
-				int scoreAttr = R.attr.ic_action_trending_flat;
-
-				if (article.score > 0)
-					scoreAttr = R.attr.ic_action_trending_up;
-				else if (article.score < 0)
-					scoreAttr = R.attr.ic_action_trending_down;
-
-				m_activity.getTheme().resolveAttribute(scoreAttr, tv, true);
-
-				holder.scoreView.setImageResource(tv.resourceId);
-
-				if (article.score > Article.SCORE_HIGH)
-					holder.scoreView.setColorFilter(titleHighScoreUnreadColor);
-				else
-					holder.scoreView.setColorFilter(null);
-
-				if (m_activity.getApiLevel() >= 16) {
-					holder.scoreView.setOnClickListener(new OnClickListener() {
-						@Override
-						public void onClick(View v) {
-							final EditText edit = new EditText(getActivity());
-							edit.setText(String.valueOf(article.score));
-
-							AlertDialog.Builder builder = new AlertDialog.Builder(getActivity())
-									.setTitle(R.string.score_for_this_article)
-									.setPositiveButton(R.string.set_score,
-											new DialogInterface.OnClickListener() {
-
-												@Override
-												public void onClick(DialogInterface dialog,
-																	int which) {
-
-													try {
-														int newScore = Integer.parseInt(edit.getText().toString());
-
-														article.score = newScore;
-
-														m_activity.saveArticleScore(article);
-
-														m_adapter.notifyItemChanged(m_list.getChildPosition(holder.view));
-													} catch (NumberFormatException e) {
-														m_activity.toast(R.string.score_invalid);
-														e.printStackTrace();
-													}
-												}
-											})
-									.setNegativeButton(getString(R.string.cancel),
-											new DialogInterface.OnClickListener() {
-
-												@Override
-												public void onClick(DialogInterface dialog,
-																	int which) {
-
-													//
-
-												}
-											}).setView(edit);
-
-							Dialog dialog = builder.create();
-							dialog.show();
-						}
-					});
-				}
-			}
-
-			if (holder.publishedView != null) {
-				TypedValue tv = new TypedValue();
-				m_activity.getTheme().resolveAttribute(article.published ? R.attr.ic_checkbox_marked : R.attr.ic_rss_box, tv, true);
-
-				holder.publishedView.setImageResource(tv.resourceId);
-
-				if (article.published)
-					holder.publishedView.setColorFilter(tvAccent.data);
-				else
-					holder.publishedView.setColorFilter(null);
-
-				holder.publishedView.setOnClickListener(new OnClickListener() {
-
-					@Override
-					public void onClick(View v) {
-						article.published = !article.published;
-						//m_adapter.notifyDataSetChanged();
-						m_adapter.notifyItemChanged(m_list.getChildPosition(holder.view));
-
-						m_activity.saveArticlePublished(article);
-					}
-				});
-			}
-
-			if (holder.attachmentsView != null) {
-				if (article.attachments != null && article.attachments.size() > 0) {
-					holder.attachmentsView.setVisibility(View.VISIBLE);
-
-					holder.attachmentsView.setOnClickListener(new OnClickListener() {
-						@Override
-						public void onClick(View v) {
-							m_activity.displayAttachments(article);
-						}
-					});
-
-				} else {
-					holder.attachmentsView.setVisibility(View.GONE);
-				}
-			}
-
-			if (holder.excerptView != null) {
-				if (!m_prefs.getBoolean("headlines_show_content", true)) {
-					holder.excerptView.setVisibility(View.GONE);
-				} else {
-					String excerpt = "";
-
-					try {
-						if (article.excerpt != null) {
-							excerpt = article.excerpt;
-						} else if (article.articleDoc != null) {
-							excerpt = article.articleDoc.text();
-
-							if (excerpt.length() > CommonActivity.EXCERPT_MAX_LENGTH)
-								excerpt = excerpt.substring(0, CommonActivity.EXCERPT_MAX_LENGTH) + "…";
-						}
-					} catch (Exception e) {
-						e.printStackTrace();
-						excerpt = "";
-					}
-
-					holder.excerptView.setTextSize(TypedValue.COMPLEX_UNIT_SP, headlineFontSize);
-					holder.excerptView.setText(excerpt);
-
-					if (!canShowFlavorImage()) {
-						holder.excerptView.setPadding(holder.excerptView.getPaddingLeft(),
-								0,
-								holder.excerptView.getPaddingRight(),
-								holder.excerptView.getPaddingBottom());
-					}
-				}
-			}
-
-			if (!m_compactLayoutMode && holder.flavorImageHolder != null) {
-
-				/* reset to default in case of convertview */
-				holder.flavorImageLoadingBar.setVisibility(View.GONE);
-				holder.flavorImageLoadingBar.setIndeterminate(false);
-				holder.flavorImageView.setVisibility(View.GONE);
-				holder.flavorVideoKindView.setVisibility(View.GONE);
-				holder.flavorImageOverflow.setVisibility(View.GONE);
-				holder.flavorVideoView.setVisibility(View.GONE);
-				holder.headlineHeader.setBackgroundDrawable(null);
-
-				Glide.clear(holder.flavorImageView);
-
-				// this is needed if our flavor image goes behind base listview element
-				holder.headlineHeader.setOnClickListener(new OnClickListener() {
-					@Override
-					public void onClick(View v) {
-						m_listener.onArticleSelected(article);
-
-						// only set active article when it makes sense (in DetailActivity)
-						if (getActivity() instanceof DetailActivity) {
-							m_activeArticle = article;
-							m_adapter.notifyDataSetChanged();
-						}
-					}
-				});
-
-				holder.headlineHeader.setOnLongClickListener(new View.OnLongClickListener() {
-					@Override
-					public boolean onLongClick(View v) {
-						m_list.showContextMenuForChild(holder.view);
-
-						return true;
-					}
-				});
-
-				if (canShowFlavorImage() && article.flavorImageUri != null && holder.flavorImageView != null) {
-					if (holder.flavorImageOverflow != null) {
-						holder.flavorImageOverflow.setOnClickListener(new View.OnClickListener() {
-							@Override
-							public void onClick(View v) {
-								PopupMenu popup = new PopupMenu(getActivity(), holder.flavorImageOverflow);
-								MenuInflater inflater = popup.getMenuInflater();
-								inflater.inflate(R.menu.content_gallery_entry, popup.getMenu());
-
-								popup.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
-									@Override
-									public boolean onMenuItemClick(MenuItem item) {
-
-										Uri mediaUri = Uri.parse(article.flavorStreamUri != null ? article.flavorStreamUri : article.flavorImageUri);
-
-										switch (item.getItemId()) {
-											case R.id.article_img_open:
-												m_activity.openUri(mediaUri);
-												return true;
-											case R.id.article_img_copy:
-												m_activity.copyToClipboard(mediaUri.toString());
-												return true;
-											case R.id.article_img_share:
-												m_activity.shareImageFromUri(mediaUri.toString());
-												return true;
-											case R.id.article_img_share_url:
-												m_activity.shareText(mediaUri.toString());
-												return true;
-											case R.id.article_img_view_caption:
-												m_activity.displayImageCaption(article.flavorImageUri, article.content);
-												return true;
-											default:
-												return false;
-										}
-									}
-								});
-
-								popup.show();
-							}
-						});
-
-						holder.flavorImageView.setOnLongClickListener(new View.OnLongClickListener() {
-							@Override
-							public boolean onLongClick(View v) {
-								m_list.showContextMenuForChild(holder.view);
-								return true;
-							}
-						});
-					}
-
-					//Log.d(TAG, "IMG: " + article.flavorImageUri + " STREAM: " + article.flavorStreamUri + " H:" + article.flavorViewHeight);
-					//Log.d(TAG, "TAG:" + holder.flavorImageOverflow.getTag());
-
-					holder.flavorImageView.setVisibility(View.VISIBLE);
-
-					holder.flavorImageView.setMaxHeight((int)(m_screenHeight * 0.8f));
-					holder.flavorProgressTarget.setModel(article.flavorImageUri);
-
-					if (article.flavorViewHeight > 0) {
-						RelativeLayout.LayoutParams lp = (RelativeLayout.LayoutParams) holder.flavorImageView.getLayoutParams();
-						lp.height = article.flavorViewHeight;
-						holder.flavorImageView.setLayoutParams(lp);
-					}
-
-
-					/*	TODO: maybe an option? force height for all images to reduce list jumping around
-
-						RelativeLayout.LayoutParams lp = (RelativeLayout.LayoutParams) holder.flavorImageView.getLayoutParams();
-						lp.height = (int)(m_screenHeight * 0.5f);
-						lp.addRule(RelativeLayout.BELOW, R.id.headline_header);
-						holder.flavorImageView.setLayoutParams(lp);
-					*/
-
-					try {
-
-						Glide.with(getContext())
-								.load(article.flavorImageUri)
-								//.dontTransform()
-								.diskCacheStrategy(DiskCacheStrategy.ALL)
-								.skipMemoryCache(false)
-								.listener(new RequestListener<String, GlideDrawable>() {
-									@Override
-									public boolean onException(Exception e, String model, Target<GlideDrawable> target, boolean isFirstResource) {
-
-										holder.flavorImageLoadingBar.setVisibility(View.GONE);
-										holder.flavorImageView.setVisibility(View.GONE);
-
-										return false;
-									}
-
-									@Override
-									public boolean onResourceReady(GlideDrawable resource, String model, Target<GlideDrawable> target, boolean isFromMemoryCache, boolean isFirstResource) {
-
-										holder.flavorImageLoadingBar.setVisibility(View.GONE);
-
-										if (resource.getIntrinsicWidth() > FLAVOR_IMG_MIN_SIZE && resource.getIntrinsicHeight() > FLAVOR_IMG_MIN_SIZE) {
-
-											//holder.flavorImageView.setVisibility(View.VISIBLE);
-											holder.flavorImageOverflow.setVisibility(View.VISIBLE);
-
-											boolean forceDown = !m_activity.isSmallScreen() || article.flavorImage != null && "video".equals(article.flavorImage.tagName().toLowerCase());
-
-											RelativeLayout.LayoutParams lp = (RelativeLayout.LayoutParams) holder.flavorImageView.getLayoutParams();
-											lp.height = RelativeLayout.LayoutParams.WRAP_CONTENT;
-											holder.flavorImageView.setLayoutParams(lp);
-
-											maybeRepositionFlavorImage(holder.flavorImageView, resource, holder, forceDown);
-											adjustVideoKindView(holder, article);
-
-											return false;
-										} else {
-
-											holder.flavorImageOverflow.setVisibility(View.GONE);
-											holder.flavorImageView.setVisibility(View.GONE);
-
-											return true;
-										}
-									}
-								})
-								.into(holder.flavorProgressTarget);
-					} catch (OutOfMemoryError e) {
-						e.printStackTrace();
-					}
-				}
-
-				if (m_prefs.getBoolean("inline_video_player", false) && article.flavorImage != null &&
-						"video".equals(article.flavorImage.tagName().toLowerCase()) && article.flavorStreamUri != null) {
-
-					holder.flavorImageView.setOnLongClickListener(new View.OnLongClickListener() {
-						@Override
-						public boolean onLongClick(View v) {
-							releaseSurface();
-							openGalleryForType(article, holder, holder.flavorImageView);
-							return true;
-						}
-					});
-
-					holder.flavorVideoView.setOnLongClickListener(new View.OnLongClickListener() {
-						@Override
-						public boolean onLongClick(View v) {
-							releaseSurface();
-							openGalleryForType(article, holder, holder.flavorImageView);
-							return true;
-						}
-					});
-
-					holder.flavorImageView.setOnClickListener(new OnClickListener() {
-						@Override
-						public void onClick(View view) {
-							releaseSurface();
-							m_mediaPlayer = new MediaPlayer();
-
-							holder.flavorVideoView.setVisibility(View.VISIBLE);
-							final ProgressBar bar = holder.flavorImageLoadingBar;
-
-							bar.setIndeterminate(true);
-							bar.setVisibility(View.VISIBLE);
-
-							holder.flavorVideoView.setOnClickListener(new OnClickListener() {
-								@Override
-								public void onClick(View v) {
-									try {
-										if (m_mediaPlayer.isPlaying())
-											m_mediaPlayer.pause();
-										else
-											m_mediaPlayer.start();
-									} catch (IllegalStateException e) {
-										releaseSurface();
-									}
+        private final int m_headlineSmallFontSize;
+        private final int m_headlineFontSize;
+        private final boolean m_enableIconTinting;
+
+        private final ConnectivityManager m_cmgr;
+
+        private boolean canShowFlavorImage() {
+            if (m_flavorImageEnabled) {
+                if (m_prefs.getBoolean("headline_images_wifi_only", false)) {
+                    // why do i have to get this service every time instead of using a member variable :(
+                    NetworkInfo wifi = m_cmgr.getNetworkInfo(ConnectivityManager.TYPE_WIFI);
+
+                    if (wifi != null)
+                        return wifi.isConnected();
+
+                } else {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private int colorFromAttr(int attr) {
+            TypedValue tv = new TypedValue();
+            m_activity.getTheme().resolveAttribute(attr, tv, true);
+            return ContextCompat.getColor(m_activity, tv.resourceId);
+        }
+
+        public ArticleListAdapter() {
+            super(new ArticleDiffItemCallback());
+
+            Display display = m_activity.getWindowManager().getDefaultDisplay();
+            Point size = new Point();
+            display.getSize(size);
+            m_screenHeight = size.y;
+            m_screenWidth = size.x;
+
+            String headlineMode = m_prefs.getString("headline_mode", "HL_DEFAULT");
+            m_flavorImageEnabled = "HL_DEFAULT".equals(headlineMode) || "HL_COMPACT".equals(headlineMode) || "HL_SPLIT".equals(headlineMode);
+
+            m_colorPrimary = colorFromAttr(R.attr.colorPrimary);
+            m_colorSecondary = colorFromAttr(R.attr.colorSecondary);
+            m_colorTertiary = colorFromAttr(R.attr.colorTertiary);
+
+            m_cslTertiary = ColorStateList.valueOf(m_colorTertiary);
+            m_cslPrimary = ColorStateList.valueOf(m_colorPrimary);
+
+            m_colorSurfaceContainerLowest = colorFromAttr(R.attr.colorSurfaceContainerLowest);
+            m_colorSurface = colorFromAttr(R.attr.colorSurface);
+            m_colorOnSurface = colorFromAttr(R.attr.colorOnSurface);
+
+            m_colorTertiaryContainer = colorFromAttr(R.attr.colorTertiaryContainer);
+            m_colorOnTertiaryContainer = colorFromAttr(R.attr.colorOnTertiaryContainer);
+
+            m_headlineFontSize = m_prefs.getInt("headlines_font_size_sp_int", 13);
+            m_headlineSmallFontSize = Math.max(10, Math.min(18, m_headlineFontSize - 2));
+
+            m_enableIconTinting = m_prefs.getBoolean("enable_icon_tinting", true);
+
+            m_cmgr = (ConnectivityManager) m_activity.getSystemService(Context.CONNECTIVITY_SERVICE);
+        }
+
+        @NonNull
+        @Override
+        public ArticleViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+
+            int layoutId = R.layout.headlines_row;
+            if (m_compactLayoutMode) {
+                layoutId = R.layout.headlines_row_compact;
+            } else if (m_splitLayoutMode) {
+                layoutId = R.layout.headlines_row_split;
+            }
+
+            if (viewType == VIEW_AMR_FOOTER) {
+                layoutId = R.layout.headlines_footer;
+            }
+
+            View v = LayoutInflater.from(parent.getContext()).inflate(layoutId, parent, false);
+
+            ArticleViewHolder holder = new ArticleViewHolder(v);
+
+            // set on click handlers once when view is created
+
+            holder.view.setOnClickListener(view -> {
+                int position = m_list.getChildAdapterPosition(view);
+
+                if (position != -1) {
+                    Article article = m_adapter.getItem(position);
+
+                    m_listener.onArticleSelected(article);
+                }
+            });
+
+            holder.view.setOnLongClickListener(view -> {
+                m_list.showContextMenuForChild(view);
+                return true;
+            });
+
+            // block footer clicks to make button/selection clicking easier
+            if (holder.headlineFooter != null) {
+                holder.headlineFooter.setOnClickListener(view -> {
+                    //
+                });
+            }
+
+            if (holder.attachmentsView != null) {
+                holder.attachmentsView.setOnClickListener(view -> {
+                    int position = m_list.getChildAdapterPosition(holder.view);
+
+                    if (position != -1) {
+                        Article article = m_adapter.getItem(position);
+                        m_activity.displayAttachments(article);
+                    }
+                });
+            }
+
+            if (holder.flavorImageView != null) {
+                holder.flavorImageView.setOnClickListener(view -> {
+                    int position = m_list.getChildAdapterPosition(holder.view);
+
+                    if (position != -1) {
+                        Article article = m_adapter.getItem(position);
+                        openGalleryForType(article);
+                    }
+                });
+            }
+
+            if (holder.flavorImageOverflow != null) {
+                holder.flavorImageOverflow.setOnClickListener(view -> {
+                    PopupMenu popup = new PopupMenu(getContext(), holder.flavorImageOverflow);
+                    MenuInflater inflater = popup.getMenuInflater();
+                    inflater.inflate(R.menu.content_gallery_entry, popup.getMenu());
+
+                    int position = m_list.getChildAdapterPosition(holder.view);
+
+                    if (position != -1) {
+                        Article article = m_adapter.getItem(position);
+
+                        popup.setOnMenuItemClickListener(item -> {
+
+                            Uri mediaUri = Uri.parse(article.flavorStreamUri != null ? article.flavorStreamUri :
+                                    article.flavorImageUri);
+
+                            int itemId = item.getItemId();
+                            if (itemId == R.id.article_img_open) {
+                                m_activity.openUri(mediaUri);
+                                return true;
+                            } else if (itemId == R.id.article_img_copy) {
+                                m_activity.copyToClipboard(mediaUri.toString());
+                                return true;
+                            } else if (itemId == R.id.article_img_share) {
+                                m_activity.shareImageFromUri(mediaUri.toString());
+                                return true;
+                            } else if (itemId == R.id.article_img_share_url) {
+                                m_activity.shareText(mediaUri.toString());
+                                return true;
+                            } else if (itemId == R.id.article_img_view_caption) {
+                                m_activity.displayImageCaption(article.flavorImageUri, article.content);
+                                return true;
+                            }
+                            return false;
+                        });
+
+                        popup.show();
+                    }
+                });
+
+                holder.flavorImageView.setOnLongClickListener(view -> {
+                    m_list.showContextMenuForChild(holder.view);
+                    return true;
+                });
+            }
+
+            if (holder.menuButtonView != null) {
+                holder.menuButtonView.setOnClickListener(view -> {
+
+                    int position = m_list.getChildAdapterPosition(holder.view);
+
+                    if (position != -1) {
+                        PopupMenu popup = new PopupMenu(getContext(), view);
+                        MenuInflater inflater = popup.getMenuInflater();
+                        inflater.inflate(R.menu.context_headlines, popup.getMenu());
+
+                        popup.getMenu().findItem(R.id.article_set_labels).setEnabled(m_activity.getApiLevel() >= 1);
+                        popup.getMenu().findItem(R.id.article_edit_note).setEnabled(m_activity.getApiLevel() >= 1);
+
+                        popup.setOnMenuItemClickListener(item -> onArticleMenuItemSelected(item,
+                                getItem(position),
+                                m_list.getChildAdapterPosition(holder.view)));
+
+                        popup.show();
+                    }
+                });
+            }
+
+            if (holder.markedView != null) {
+                holder.markedView.setOnClickListener(view -> {
+                    int position = m_list.getChildAdapterPosition(holder.view);
+
+                    if (position != -1) {
+                        Article article = new Article(getItem(position));
+                        article.marked = !article.marked;
+
+                        m_activity.saveArticleMarked(article);
+                    }
+                });
+            }
+
+            if (holder.selectionBoxView != null) {
+                holder.selectionBoxView.setOnClickListener(view -> {
+                    int position = m_list.getChildAdapterPosition(holder.view);
+
+                    if (position != -1) {
+                        Article article = new Article(getItem(position));
+
+                        CheckBox cb = (CheckBox) view;
+
+                        article.selected = cb.isChecked();
+
+                        Application.getArticlesModel().update(article);
+                    }
+                });
+            }
+
+            if (holder.publishedView != null) {
+                holder.publishedView.setOnClickListener(view -> {
+                    int position = m_list.getChildAdapterPosition(holder.view);
+
+                    if (position != -1) {
+                        Article article = new Article(getItem(position));
+                        article.published = !article.published;
+
+                        m_activity.saveArticlePublished(article);
+                    }
+                });
+            }
+
+            if (holder.textImage != null) {
+                holder.textImage.setOnClickListener(view -> {
+                    int position = m_list.getChildAdapterPosition(holder.view);
+
+                    if (position != -1) {
+                        Article article = new Article(getItem(position));
+                        article.selected = !article.selected;
+
+                        Application.getArticlesModel().update(article);
+                    }
+                });
+
+                holder.textImage.setOnLongClickListener(view -> {
+                    int position = m_list.getChildAdapterPosition(holder.view);
+
+                    if (position != -1) {
+                        Article article = getItem(position);
+
+                        openGalleryForType(article);
+                    }
+
+                    return true;
+                });
+            }
+
+            if (holder.scoreView != null) {
+                if (m_activity.getApiLevel() >= 16) {
+                    holder.scoreView.setOnClickListener(view -> {
+                        int position = m_list.getChildAdapterPosition(holder.view);
+
+                        if (position != -1) {
+
+                            final Article articleClone = new Article(getItem(position));
+                            final EditText edit = new EditText(getActivity());
+
+                            edit.setText(String.valueOf(articleClone.score));
+
+                            MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(getContext())
+                                    .setTitle(R.string.score_for_this_article)
+                                    .setPositiveButton(R.string.set_score,
+                                            (dialog, which) -> {
+                                                try {
+                                                    articleClone.score = Integer.parseInt(edit.getText().toString());
+                                                    m_activity.saveArticleScore(articleClone);
+
+                                                } catch (NumberFormatException e) {
+                                                    m_activity.toast(R.string.score_invalid);
+                                                    e.printStackTrace();
+                                                }
+                                            })
+                                    .setNegativeButton(getString(R.string.cancel),
+                                            (dialog, which) -> {
+                                            }).setView(edit);
+
+                            Dialog dialog = builder.create();
+                            dialog.show();
+                        }
+                    });
+                } else {
+                    holder.scoreView.setVisibility(View.GONE);
+                }
+            }
+
+            return holder;
+        }
+
+        @Override
+        public void onViewRecycled(@NonNull ArticleViewHolder holder) {
+            super.onViewRecycled(holder);
+
+            if (holder.flavorImageView != null)
+                Glide.with(HeadlinesFragment.this).clear(holder.flavorImageView);
+        }
+
+        @Override
+        // https://stackoverflow.com/questions/33176336/need-an-example-about-recyclerview-adapter-notifyitemchangedint-position-objec/50085835#50085835
+        public void onBindViewHolder(@NonNull final ArticleViewHolder holder, final int position, final List<Object> payloads) {
+            if (!payloads.isEmpty()) {
+                Log.d(TAG, "onBindViewHolder, payloads=" + payloads + " position=" + position);
+
+                final Article article = getItem(position);
+
+                for (final Object pobject : payloads) {
+                    ArticleDiffItemCallback.ChangePayload payload = (ArticleDiffItemCallback.ChangePayload) pobject;
+
+                    switch (payload) {
+                        case UNREAD:
+                        case ACTIVE:
+                            updateUnreadView(article, holder);
+                            break;
+                        case MARKED:
+                            updateMarkedView(article, holder);
+                            break;
+                        case SELECTED:
+                            updateSelectedView(article, holder);
+                            updateTextImage(article, holder);
+                            break;
+                        case PUBLISHED:
+                            updatePublishedView(article, holder);
+                            break;
+                        case SCORE:
+                            updateScoreView(article, holder);
+                            break;
+                        case NOTE:
+                            break;
+                    }
+                }
+            } else {
+                super.onBindViewHolder(holder, position, payloads);
+            }
+        }
+
+        private void updateUnreadView(final Article article, final ArticleViewHolder holder) {
+            if (m_compactLayoutMode) {
+                holder.view.setBackgroundColor(article.unread ? m_colorSurfaceContainerLowest : 0);
+            } else {
+                MaterialCardView card = (MaterialCardView) holder.view;
+
+                card.setCardBackgroundColor(article.unread ? m_colorSurfaceContainerLowest : m_colorSurface);
+            }
+
+            if (holder.titleView != null) {
+                holder.titleView.setTypeface(null, article.unread ? Typeface.BOLD : Typeface.NORMAL);
+                holder.titleView.setTextColor(article.unread ? m_colorOnSurface : m_colorPrimary);
+            }
+
+            updateActiveView(article, holder);
+        }
+
+        private void updateActiveView(final Article article, final ArticleViewHolder holder) {
+            if (m_activity instanceof DetailActivity) {
+                if (article.active) {
+                    holder.view.setBackgroundColor(m_colorTertiaryContainer);
+
+                    if (holder.titleView != null) {
+                        holder.titleView.setTextColor(m_colorOnTertiaryContainer);
+                    }
+                }
+
+                if (holder.excerptView != null) {
+                    holder.excerptView.setTextColor(article.active ? m_colorOnTertiaryContainer : m_colorOnSurface);
+                }
+
+                if (holder.feedTitleView != null) {
+                    holder.feedTitleView.setTextColor(article.active ? m_colorOnTertiaryContainer : m_colorSecondary);
+                }
+            }
+        }
+
+        @Override
+        public void onBindViewHolder(@NonNull final ArticleViewHolder holder, int position) {
+            Article article = getItem(position);
+
+            if (article.id == Article.TYPE_AMR_FOOTER && m_prefs.getBoolean("headlines_mark_read_scroll", false)) {
+                WindowManager wm = (WindowManager) m_activity.getSystemService(Context.WINDOW_SERVICE);
+                Display display = wm.getDefaultDisplay();
+                int screenHeight = (int) (display.getHeight() * 1.5);
+
+                holder.view.setLayoutParams(new ListView.LayoutParams(ListView.LayoutParams.MATCH_PARENT, screenHeight));
+            }
+
+            // nothing else of interest for those below anyway
+            if (article.id < 0) return;
+
+            updateUnreadView(article, holder);
+            updateTextImage(article, holder);
+            updateTitleView(article, holder);
+            updateMarkedView(article, holder);
+            updateScoreView(article, holder);
+            updatePublishedView(article, holder);
+            updateAttachmentsView(article, holder);
+            updateLinkHost(article, holder);
+            updateExcerptView(article, holder);
+            updateAuthorView(article, holder);
+            updateDateView(article, holder);
+            updateSelectedView(article, holder);
+
+            if (!m_compactLayoutMode && holder.flavorImageHolder != null) {
+
+                // reset our view to default in case of recycling
+                holder.flavorImageLoadingBar.setVisibility(View.GONE);
+                holder.flavorImageLoadingBar.setIndeterminate(false);
+
+                holder.flavorImageView.setVisibility(View.GONE);
+                holder.flavorVideoKindView.setVisibility(View.GONE);
+                holder.flavorImageOverflow.setVisibility(View.GONE);
+                holder.flavorVideoView.setVisibility(View.GONE);
+                holder.flavorImageHolder.setVisibility(View.GONE);
+
+                if (canShowFlavorImage() && article.flavorImageUri != null && holder.flavorImageView != null) {
+                    int maxImageHeight = m_splitLayoutMode ? 150 : (int) (m_screenHeight * 0.5f);
+
+                    // we also downsample below using glide to save RAM
+                    holder.flavorImageView.setMaxHeight(maxImageHeight);
+
+                    if (m_headlinesFragmentModel.getFlavorImageSizes().containsKey(article.flavorImageUri)) {
+                        Size size = m_headlinesFragmentModel.getFlavorImageSizes().get(article.flavorImageUri);
+
+                        if (BuildConfig.DEBUG)
+                            Log.d(TAG, "using cached resource size for " + article.flavorImageUri + " " + size.getWidth() + "x" + size.getHeight());
+
+                        if (size.getWidth() > FLAVOR_IMG_MIN_SIZE && size.getHeight() > FLAVOR_IMG_MIN_SIZE) {
+                            loadFlavorImage(article, holder, maxImageHeight);
+                        }
+
+                    } else {
+                        if (BuildConfig.DEBUG)
+                            Log.d(TAG, "checking resource size for " + article.flavorImageUri);
+                        checkImageAndLoad(article, holder, maxImageHeight);
+                    }
+                }
+
+				/* if (m_prefs.getBoolean("inline_video_player", false) && article.flavorImage != null &&
+						"video".equalsIgnoreCase(article.flavorImage.tagName()) && article.flavorStreamUri != null) {
+
+					holder.flavorVideoView.setOnLongClickListener(v -> {
+                        releaseSurface();
+                        openGalleryForType(article);
+                        return true;
+                    });
+
+					holder.flavorImageView.setOnClickListener(view -> {
+                        releaseSurface();
+                        m_mediaPlayer = new MediaPlayer();
+
+                        holder.flavorVideoView.setVisibility(View.VISIBLE);
+                        final ProgressBar bar = holder.flavorImageLoadingBar;
+
+                        bar.setIndeterminate(true);
+                        bar.setVisibility(View.VISIBLE);
+
+                        holder.flavorVideoView.setOnClickListener(v -> {
+							try {
+								if (m_mediaPlayer.isPlaying())
+									m_mediaPlayer.pause();
+								else
+									m_mediaPlayer.start();
+								} catch (IllegalStateException e) {
+									releaseSurface();
 								}
 							});
 
-							m_activeTexture = holder.flavorVideoView;
+                        m_activeTexture = holder.flavorVideoView;
 
-							android.view.ViewGroup.LayoutParams lp = m_activeTexture.getLayoutParams();
+                        ViewGroup.LayoutParams lp = m_activeTexture.getLayoutParams();
 
-							Drawable drawable = holder.flavorImageView.getDrawable();
+                        Drawable drawable = holder.flavorImageView.getDrawable();
 
-							if (drawable != null) {
+                        if (drawable != null) {
 
-								float aspect = drawable.getIntrinsicWidth() / (float) drawable.getIntrinsicHeight();
+                            float aspect = drawable.getIntrinsicWidth() / (float) drawable.getIntrinsicHeight();
 
-								lp.height = holder.flavorImageView.getMeasuredHeight();
-								lp.width = (int) (lp.height * aspect);
+                            lp.height = holder.flavorImageView.getMeasuredHeight();
+                            lp.width = (int) (lp.height * aspect);
 
-								m_activeTexture.setLayoutParams(lp);
-							}
+                            m_activeTexture.setLayoutParams(lp);
+                        }
 
-							holder.flavorVideoView.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
-									 @Override
-									 public void onSurfaceTextureAvailable(SurfaceTexture surface, int width, int height) {
-										 try {
-											 m_mediaPlayer.setSurface(new Surface(surface));
+                        holder.flavorVideoView.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
+                                 @Override
+                                 public void onSurfaceTextureAvailable(SurfaceTexture surface, int width, int height) {
+                                     try {
+                                         m_mediaPlayer.setSurface(new Surface(surface));
 
-											 m_mediaPlayer.setDataSource(article.flavorStreamUri);
+                                         m_mediaPlayer.setDataSource(article.flavorStreamUri);
 
-											 m_mediaPlayer.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
-													 @Override
-													 public void onPrepared(MediaPlayer mp) {
+                                         m_mediaPlayer.setOnPreparedListener(mp -> {
+                                             try {
+												 bar.setVisibility(View.GONE);
+                                                 mp.setLooping(true);
+                                                 mp.start();
+                                             } catch (IllegalStateException e) {
+                                                 e.printStackTrace();
+                                             }
+                                         });
 
-														 try {
-															 bar.setVisibility(View.GONE);
-															 mp.setLooping(true);
-															 mp.start();
-														 } catch (IllegalStateException e) {
-															 e.printStackTrace();
-														 }
-													 }
-												 });
+                                         m_mediaPlayer.prepareAsync();
+                                     } catch (Exception e) {
+                                         e.printStackTrace();
+                                     }
 
-											 m_mediaPlayer.prepareAsync();
-										 } catch (Exception e) {
-											 e.printStackTrace();
-										 }
+                                 }
 
-									 }
+                                 @Override
+                                 public void onSurfaceTextureSizeChanged(SurfaceTexture surface, int width, int height) {
 
-									 @Override
-									 public void onSurfaceTextureSizeChanged(SurfaceTexture surface, int width, int height) {
+                                 }
 
-									 }
+                                 @Override
+                                 public boolean onSurfaceTextureDestroyed(SurfaceTexture surface) {
+                                     try {
+                                         m_mediaPlayer.release();
+                                     } catch (Exception e) {
+                                         e.printStackTrace();
+                                     }
+                                     return false;
+                                 }
 
-									 @Override
-									 public boolean onSurfaceTextureDestroyed(SurfaceTexture surface) {
-										 try {
-											 m_mediaPlayer.release();
-										 } catch (Exception e) {
-											 e.printStackTrace();
-										 }
-										 return false;
-									 }
+                                 @Override
+                                 public void onSurfaceTextureUpdated(SurfaceTexture surface) {
 
-									 @Override
-									 public void onSurfaceTextureUpdated(SurfaceTexture surface) {
+                                 }
+                             }
+                        );
 
-									 }
-								 }
-							);
-
-						}
-					});
+                    });
 
 				} else {
-					holder.flavorImageView.setOnClickListener(new OnClickListener() {
-						@Override
-						public void onClick(View view) {
-							openGalleryForType(article, holder, holder.flavorImageView);
-						}
-					});
-				}
-			}
+					holder.flavorImageView.setOnClickListener(view -> openGalleryForType(article));
+				} */
+            }
+        }
 
-			String articleAuthor = article.author != null ? article.author : "";
+        private void updateTitleView(final Article article, final ArticleViewHolder holder) {
+            if (holder.titleView != null) {
+                holder.titleView.setText(HtmlCompat.fromHtml(article.title, HtmlCompat.FROM_HTML_MODE_LEGACY));
+                holder.titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.min(21, m_headlineFontSize + 3));
+            }
 
-			if (holder.authorView != null) {
-				holder.authorView.setTextSize(TypedValue.COMPLEX_UNIT_SP, headlineSmallFontSize);
+            if (holder.feedTitleView != null) {
+                if (article.feed_title != null && m_feed != null && (m_feed.is_cat || m_feed.id < 0)) {
+                    holder.feedTitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, m_headlineSmallFontSize);
+                    holder.feedTitleView.setText(article.feed_title);
+                } else {
+                    holder.feedTitleView.setVisibility(View.GONE);
+                }
+            }
+        }
 
-				if (articleAuthor.length() > 0) {
-					holder.authorView.setText(getString(R.string.author_formatted, articleAuthor));
-				} else {
-					holder.authorView.setText("");
-				}
-			}
+        private void updateDateView(final Article article, final ArticleViewHolder holder) {
+            if (holder.dateView != null) {
+                holder.dateView.setTextSize(TypedValue.COMPLEX_UNIT_SP, m_headlineSmallFontSize);
 
-			if (holder.dateView != null) {
-				holder.dateView.setTextSize(TypedValue.COMPLEX_UNIT_SP, headlineSmallFontSize);
+                Date d = new Date((long) article.updated * 1000);
+                Date now = new Date();
+                long half_a_year_ago = now.getTime() / 1000L - 182 * 24 * 60 * 60;
 
-				Date d = new Date((long)article.updated * 1000);
-				Date now = new Date();
-				long half_a_year_ago = now.getTime()/1000L - 182*24*60*60;
+                DateFormat df;
 
-				DateFormat df;
+                if (now.getYear() == d.getYear() && now.getMonth() == d.getMonth() && now.getDay() == d.getDay()) {
+                    df = new SimpleDateFormat("HH:mm");
+                } else if (article.updated > half_a_year_ago) {
+                    df = new SimpleDateFormat("MMM dd");
+                } else {
+                    df = new SimpleDateFormat("MMM yyyy");
+                }
 
-				if (now.getYear() == d.getYear() && now.getMonth() == d.getMonth() && now.getDay() == d.getDay()) {
-					df = new SimpleDateFormat("HH:mm");
-				} else if (article.updated > half_a_year_ago) {
-					df = new SimpleDateFormat("MMM dd");
-				} else {
-					df = new SimpleDateFormat("MMM yyyy");
-				}
+                df.setTimeZone(TimeZone.getDefault());
+                holder.dateView.setText(df.format(d));
+            }
+        }
 
-				df.setTimeZone(TimeZone.getDefault());
-				holder.dateView.setText(df.format(d));
-			}
+        private void updateAuthorView(final Article article, final ArticleViewHolder holder) {
+            String articleAuthor = article.author != null ? article.author : "";
 
+            if (holder.authorView != null) {
+                holder.authorView.setTextSize(TypedValue.COMPLEX_UNIT_SP, m_headlineSmallFontSize);
 
-			if (holder.selectionBoxView != null) {
-				holder.selectionBoxView.setChecked(article.selected);
-				holder.selectionBoxView.setOnClickListener(new OnClickListener() {
+                if (!articleAuthor.isEmpty()) {
+                    holder.authorView.setText(getString(R.string.author_formatted, articleAuthor));
+                } else {
+                    holder.authorView.setText("");
+                }
+            }
+        }
 
-					@Override
-					public void onClick(View view) {
-						CheckBox cb = (CheckBox)view;
+        private void updateExcerptView(final Article article, final ArticleViewHolder holder) {
+            if (holder.excerptView != null) {
+                if (!m_prefs.getBoolean("headlines_show_content", true)) {
+                    holder.excerptView.setVisibility(View.GONE);
+                } else {
+                    String excerpt = "";
 
-						article.selected = cb.isChecked();
+                    try {
+                        if (article.excerpt != null) {
+                            excerpt = article.excerpt;
+                        } else if (article.articleDoc != null) {
+                            excerpt = article.articleDoc.text();
 
-						m_listener.onArticleListSelectionChange(getSelectedArticles());
+                            if (excerpt.length() > CommonActivity.EXCERPT_MAX_LENGTH)
+                                excerpt = excerpt.substring(0, CommonActivity.EXCERPT_MAX_LENGTH) + "…";
+                        }
+                    } catch (Exception e) {
+                        e.printStackTrace();
+                        excerpt = "";
+                    }
 
-						Log.d(TAG, "num selected: " + getSelectedArticles().size());
-					}
-				});
-			}
+                    holder.excerptView.setTextSize(TypedValue.COMPLEX_UNIT_SP, m_headlineFontSize);
+                    holder.excerptView.setText(excerpt);
 
-			if (holder.menuButtonView != null) {
+                    if (!excerpt.isEmpty()) {
+                        holder.excerptView.setVisibility(View.VISIBLE);
+                    } else {
+                        holder.excerptView.setVisibility(View.GONE);
+                    }
+                }
+            }
+        }
 
-				holder.menuButtonView.setOnClickListener(new OnClickListener() {
-					@Override
-					public void onClick(View v) {
+        private void updateLinkHost(final Article article, final ArticleViewHolder holder) {
+            if (holder.linkHost != null) {
+                if (article.isHostDistinct()) {
+                    holder.linkHost.setTextSize(TypedValue.COMPLEX_UNIT_SP, m_headlineSmallFontSize);
+                    holder.linkHost.setText(article.getLinkHost());
+                    holder.linkHost.setVisibility(View.VISIBLE);
+                } else {
+                    holder.linkHost.setVisibility(View.GONE);
+                }
+            }
+        }
 
-						PopupMenu popup = new PopupMenu(getActivity(), v);
-						MenuInflater inflater = popup.getMenuInflater();
-						inflater.inflate(R.menu.context_headlines, popup.getMenu());
+        private void updateAttachmentsView(final Article article, final ArticleViewHolder holder) {
+            if (holder.attachmentsView != null) {
+                if (article.attachments != null && !article.attachments.isEmpty()) {
+                    holder.attachmentsView.setVisibility(View.VISIBLE);
+                } else {
+                    holder.attachmentsView.setVisibility(View.GONE);
+                }
+            }
+        }
 
-						popup.getMenu().findItem(R.id.set_labels).setEnabled(m_activity.getApiLevel() >= 1);
-						popup.getMenu().findItem(R.id.article_set_note).setEnabled(m_activity.getApiLevel() >= 1);
+        private void updateMarkedView(final Article article, final ArticleViewHolder holder) {
+            if (holder.markedView != null) {
+                holder.markedView.setIconResource(article.marked ? R.drawable.baseline_star_24 : R.drawable.baseline_star_outline_24);
 
-						popup.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
-							@Override
-							public boolean onMenuItemClick(MenuItem item) {
-								return onArticleMenuItemSelected(item, article, m_list.getChildPosition(holder.view));
-							}
-						});
+                if (m_enableIconTinting)
+                    holder.markedView.setIconTint(article.marked ? m_cslTertiary : m_cslPrimary);
+            }
+        }
 
-						popup.show();
-					}
-				});
-			}
-		}
+        private void updateTextImage(final Article article, final ArticleViewHolder holder) {
+            if (holder.textImage != null) {
+                updateTextCheckedState(article, holder);
 
-		@Override
-		public int getItemViewType(int position) {
-			Article a = items.get(position);
+                ViewCompat.setTransitionName(holder.textImage,
+                        "gallery:" + article.flavorImageUri);
+            }
+        }
 
-			if (a.id == Article.TYPE_AMR_FOOTER) {
-				return VIEW_AMR_FOOTER;
-			} else if (a.id == Article.TYPE_LOADMORE) {
-				return VIEW_LOADMORE;
-			} else if (m_activeArticle != null && a.id == m_activeArticle.id && a.unread) {
-				return VIEW_SELECTED_UNREAD;
-			} else if (m_activeArticle != null && a.id == m_activeArticle.id) {
-				return VIEW_SELECTED;
-			} else if (a.unread) {
-				return VIEW_UNREAD;
-			} else {
-				return VIEW_NORMAL;
-			}
-		}
+        private void updateSelectedView(final Article article, final ArticleViewHolder holder) {
+            if (holder.selectionBoxView != null) {
+                holder.selectionBoxView.setChecked(article.selected);
+            }
+        }
 
-		@Override
-		public int getItemCount() {
-			return items.size();
-		}
+        private void updateScoreView(final Article article, final ArticleViewHolder holder) {
+            if (holder.scoreView != null) {
+                int scoreDrawable = R.drawable.baseline_trending_flat_24;
 
-		private void updateTextCheckedState(final ArticleViewHolder holder, final Article article, final int position) {
-            String tmp = article.title.length() > 0 ? article.title.substring(0, 1).toUpperCase() : "?";
+                if (article.score > 0)
+                    scoreDrawable = R.drawable.baseline_trending_up_24;
+                else if (article.score < 0)
+                    scoreDrawable = R.drawable.baseline_trending_down_24;
+
+                holder.scoreView.setIconResource(scoreDrawable);
+
+                if (m_enableIconTinting) {
+                    if (article.score > Article.SCORE_HIGH)
+                        holder.scoreView.setIconTint(m_cslTertiary);
+                    else
+                        holder.scoreView.setIconTint(m_cslPrimary);
+                }
+            }
+        }
+
+        private void updatePublishedView(final Article article, final ArticleViewHolder holder) {
+            if (holder.publishedView != null) {
+                // otherwise we just use tinting in actionbar
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !m_prefs.getBoolean("enable_icon_tinting", true)) {
+                    holder.publishedView.setIconResource(article.published ? R.drawable.rss_box : R.drawable.rss);
+                }
+
+                if (m_enableIconTinting)
+                    holder.publishedView.setIconTint(article.published ? m_cslTertiary : m_cslPrimary);
+            }
+        }
+
+        private void loadFlavorImage(final Article article, final ArticleViewHolder holder, final int maxImageHeight) {
+            Glide.with(HeadlinesFragment.this)
+                    .load(article.flavorImageUri)
+                    .transition(DrawableTransitionOptions.withCrossFade())
+                    .override(m_screenWidth, maxImageHeight)
+                    .diskCacheStrategy(DiskCacheStrategy.DATA)
+                    .skipMemoryCache(false)
+                    .listener(new RequestListener<Drawable>() {
+                        @Override
+                        public boolean onLoadFailed(@Nullable GlideException e, Object model, Target<Drawable> target, boolean isFirstResource) {
+                            holder.flavorImageHolder.setVisibility(View.GONE);
+
+                            holder.flavorImageView.setVisibility(View.GONE);
+                            holder.flavorImageOverflow.setVisibility(View.VISIBLE);
+
+                            return false;
+                        }
+
+                        @Override
+                        public boolean onResourceReady(Drawable resource, Object model, Target<Drawable> target, DataSource dataSource, boolean isFirstResource) {
+                            holder.flavorImageHolder.setVisibility(View.VISIBLE);
+
+                            holder.flavorImageView.setVisibility(View.VISIBLE);
+                            holder.flavorImageOverflow.setVisibility(View.VISIBLE);
+
+                            adjustVideoKindView(holder, article);
+
+                            return false;
+                        }
+                    })
+                    .into(new DrawableImageViewTarget(holder.flavorImageView));
+        }
+
+        private void checkImageAndLoad(final Article article, final ArticleViewHolder holder, final int maxImageHeight) {
+            FlavorProgressTarget<Size> flavorProgressTarget = new FlavorProgressTarget<>(new SimpleTarget<Size>() {
+                @Override
+                public void onResourceReady(@NonNull Size resource, @Nullable com.bumptech.glide.request.transition.Transition<? super Size> transition) {
+
+                    if (BuildConfig.DEBUG)
+                        Log.d(TAG, "got resource of " + resource.getWidth() + "x" + resource.getHeight());
+
+                    m_headlinesFragmentModel.getFlavorImageSizes().put(article.flavorImageUri, resource);
+
+                    if (resource.getWidth() > FLAVOR_IMG_MIN_SIZE && resource.getHeight() > FLAVOR_IMG_MIN_SIZE) {
+
+                        // now we can actually load the image into our drawable
+                        loadFlavorImage(article, holder, maxImageHeight);
+
+                    } else {
+                        holder.flavorImageHolder.setVisibility(View.GONE);
+
+                        holder.flavorImageView.setVisibility(View.VISIBLE);
+                        holder.flavorImageOverflow.setVisibility(View.VISIBLE);
+                    }
+                }
+            }, article.flavorImageUri, holder);
+
+            Glide.with(HeadlinesFragment.this)
+                    .as(Size.class)
+                    .load(article.flavorImageUri)
+                    .diskCacheStrategy(DiskCacheStrategy.DATA)
+                    .skipMemoryCache(true)
+                    .into(flavorProgressTarget);
+        }
+
+        @Override
+        public int getItemViewType(int position) {
+            Article a = getItem(position);
+
+            if (a.id == Article.TYPE_AMR_FOOTER) {
+                return VIEW_AMR_FOOTER;
+            } else {
+                return VIEW_NORMAL;
+            }
+        }
+
+        private void updateTextCheckedState(final Article article, final ArticleViewHolder holder) {
+            String tmp = !article.title.isEmpty() ? article.title.substring(0, 1).toUpperCase() : "?";
 
             if (article.selected) {
-				holder.textImage.setImageDrawable(m_drawableBuilder.build(" ", 0xff616161));
+                holder.textImage.setImageDrawable(m_drawableBuilder.build(" ", 0xff616161));
                 holder.textChecked.setVisibility(View.VISIBLE);
             } else {
-				final Drawable textDrawable = m_drawableBuilder.build(tmp, m_colorGenerator.getColor(article.title));
+                final Drawable textDrawable = m_drawableBuilder.build(tmp, m_colorGenerator.getColor(article.title));
 
-				holder.textImage.setImageDrawable(textDrawable);
+                String headlineMode = m_prefs.getString("headline_mode", "HL_DEFAULT");
 
-				if (!canShowFlavorImage() || article.flavorImage == null) {
-					holder.textImage.setImageDrawable(textDrawable);
+                if ("HL_COMPACT_FEED_IMAGES".equals(headlineMode) && article.feed_id > 0) {
+                    String faviconUrl = m_prefs.getString("ttrss_url", "").trim()
+                            + "/public.php?op=feed_icon&id=" + article.feed_id;
 
-				} else {
-					Glide.with(getContext())
-							.load(article.flavorImageUri)
-							.placeholder(textDrawable)
-							.thumbnail(0.5f)
-							.bitmapTransform(new CropCircleTransformation(getActivity()))
-							.diskCacheStrategy(DiskCacheStrategy.ALL)
-							.skipMemoryCache(false)
-							.listener(new RequestListener<String, GlideDrawable>() {
-								@Override
-								public boolean onException(Exception e, String model, Target<GlideDrawable> target, boolean isFirstResource) {
-									return false;
-								}
+                    // use a solid background so transparent parts of the favicon
+                    // don't reveal the underlying letter drawable
+                    final Drawable faviconBackground = new ColorDrawable(m_colorSurface);
 
-								@Override
-								public boolean onResourceReady(GlideDrawable resource, String model, Target<GlideDrawable> target, boolean isFromMemoryCache, boolean isFirstResource) {
+                    holder.textImage.setImageDrawable(faviconBackground);
 
-									return resource.getIntrinsicWidth() < THUMB_IMG_MIN_SIZE || resource.getIntrinsicHeight() < THUMB_IMG_MIN_SIZE;
-								}
-							})
-							.into(holder.textImage);
-				}
+                    Glide.with(HeadlinesFragment.this)
+                            .load(faviconUrl)
+                            .transition(DrawableTransitionOptions.withCrossFade())
+                            .placeholder(faviconBackground)
+                            .error(R.drawable.baseline_rss_feed_24)
+                            .diskCacheStrategy(DiskCacheStrategy.ALL)
+                            .skipMemoryCache(false)
+                            .into(holder.textImage);
+                } else if (!canShowFlavorImage() || article.flavorImage == null) {
+                    holder.textImage.setImageDrawable(textDrawable);
+                } else {
+                    holder.textImage.setImageDrawable(textDrawable);
+                    Glide.with(HeadlinesFragment.this)
+                            .load(article.flavorImageUri)
+                            .transition(DrawableTransitionOptions.withCrossFade())
+                            .placeholder(textDrawable)
+                            .error(R.drawable.baseline_rss_feed_24)
+                            .thumbnail(0.5f)
+                            .apply(RequestOptions.circleCropTransform())
+                            .diskCacheStrategy(DiskCacheStrategy.ALL)
+                            .skipMemoryCache(false)
+                            .into(holder.textImage);
+                }
 
                 holder.textChecked.setVisibility(View.GONE);
             }
         }
 
-		private void openGalleryForType(Article article, ArticleViewHolder holder, View transitionView) {
-			//Log.d(TAG, "openGalleryForType: " + article + " " + holder + " " + transitionView);
+        private void openGalleryForType(final Article article) {
+            //Log.d(TAG, "openGalleryForType: " + article + " " + holder + " " + transitionView);
 
-			if ("iframe".equals(article.flavorImage.tagName().toLowerCase())) {
+            if (article.flavorImage != null) {
+                if ("iframe".equalsIgnoreCase(article.flavorImage.tagName())) {
+                    m_activity.openUri(Uri.parse(article.flavorStreamUri));
+                } else {
 
-				if (m_youtubeInstalled) {
-					Intent intent = new Intent(m_activity, YoutubePlayerActivity.class);
-					intent.putExtra("streamUri", article.flavorStreamUri);
-					intent.putExtra("vid", article.youtubeVid);
-					intent.putExtra("title", article.title);
+                    Intent intent = new Intent(m_activity, GalleryActivity.class);
 
-					startActivity(intent);
-					m_activity.overridePendingTransition(R.anim.slide_in_right, R.anim.slide_out_left);
+                    intent.putExtra("firstSrc", article.flavorStreamUri != null ? article.flavorStreamUri : article.flavorImageUri);
+                    intent.putExtra("title", article.title);
 
-				} else {
-					m_activity.openUri(Uri.parse(article.flavorStreamUri));
-				}
+                    // FIXME maybe: gallery view works with document as html, it's easier to add this hack rather than
+                    // rework it to additionally operate on separate attachment array (?)
+                    // also, maybe consider video attachments? kinda hard to do without a poster tho (for flavor view)
 
-			} else {
+                    String tempContent = article.content;
 
-				Intent intent = new Intent(m_activity, GalleryActivity.class);
+                    if (article.attachments != null) {
+                        Document doc = new Document("");
 
-				intent.putExtra("firstSrc", article.flavorStreamUri != null ? article.flavorStreamUri : article.flavorImageUri);
-				intent.putExtra("title", article.title);
+                        for (Attachment a : article.attachments) {
+                            if (a.content_type != null) {
+                                if (a.content_type.contains("image/")) {
+                                    Element img = new Element("img").attr("src", a.content_url);
+                                    doc.appendChild(img);
+                                }
+                            }
+                        }
 
-				// FIXME maybe: gallery view works with document as html, it's easier to add this hack rather than
-				// rework it to additionally operate on separate attachment array (?)
-				// also, maybe consider video attachments? kinda hard to do without a poster tho (for flavor view)
+                        tempContent = doc.outerHtml() + tempContent;
+                    }
 
-				String tempContent = article.content;
+                    intent.putExtra("content", tempContent);
 
-				if (article.attachments != null) {
-					Document doc = new Document("");
+					/* ActivityOptionsCompat options =
+							ActivityOptionsCompat.makeSceneTransitionAnimation(m_activity,
+									transitionView != null ? transitionView : holder.flavorImageView,
+									"gallery:" + (article.flavorStreamUri != null ? article.flavorStreamUri : article.flavorImageUri));
 
-					for (Attachment a : article.attachments) {
-						if (a.content_type != null) {
-							if (a.content_type.contains("image/")) {
-								Element img = new Element("img").attr("src", a.content_url);
-								doc.appendChild(img);
-							}
-						}
-					}
+					ActivityCompat.startActivity(m_activity, intent, options.toBundle()); */
 
-					tempContent = doc.outerHtml() + tempContent;
-				}
-
-				intent.putExtra("content", tempContent);
-
-				ActivityOptionsCompat options =
-						ActivityOptionsCompat.makeSceneTransitionAnimation(m_activity,
-								transitionView != null ? transitionView : holder.flavorImageView,
-								"gallery:" + (article.flavorStreamUri != null ? article.flavorStreamUri : article.flavorImageUri));
-
-				ActivityCompat.startActivity(m_activity, intent, options.toBundle());
-			}
-
-		}
-
-		private void adjustVideoKindView(ArticleViewHolder holder, Article article) {
-			if (article.flavorImage != null) {
-				if (article.flavor_kind == Article.FLAVOR_KIND_YOUTUBE || "iframe".equals(article.flavorImage.tagName().toLowerCase())) {
-					holder.flavorVideoKindView.setImageResource(R.drawable.ic_youtube_play);
-					holder.flavorVideoKindView.setVisibility(View.VISIBLE);
-				} else if (article.flavor_kind == Article.FLAVOR_KIND_VIDEO || "video".equals(article.flavorImage.tagName().toLowerCase())) {
-					holder.flavorVideoKindView.setImageResource(R.drawable.ic_play_circle);
-					holder.flavorVideoKindView.setVisibility(View.VISIBLE);
-				} else if (article.flavor_kind == Article.FLAVOR_KIND_ALBUM ||article.mediaList.size() > 1) {
-					holder.flavorVideoKindView.setImageResource(R.drawable.ic_image_album);
-					holder.flavorVideoKindView.setVisibility(View.VISIBLE);
-				} else {
-					holder.flavorVideoKindView.setVisibility(View.INVISIBLE);
-				}
-			} else {
-				holder.flavorVideoKindView.setVisibility(View.INVISIBLE);
-			}
-		}
-
-		public int pxToDp(int px) {
-			DisplayMetrics displayMetrics = getContext().getResources().getDisplayMetrics();
-			int dp = Math.round(px / (displayMetrics.xdpi / DisplayMetrics.DENSITY_DEFAULT));
-			return dp;
-		}
-
-		public int dpToPx(int dp) {
-			DisplayMetrics displayMetrics = getContext().getResources().getDisplayMetrics();
-			int px = Math.round(dp * (displayMetrics.xdpi / DisplayMetrics.DENSITY_DEFAULT));
-			return px;
-		}
-
-		private void maybeRepositionFlavorImage(View view, GlideDrawable resource, ArticleViewHolder holder, boolean forceDown) {
-			RelativeLayout.LayoutParams lp = (RelativeLayout.LayoutParams) view.getLayoutParams();
-
-			int w = resource.getIntrinsicWidth();
-			int h = resource.getIntrinsicHeight();
-			float r = h != 0 ? (float)w/h : 0;
-
-			//Log.d(TAG, "XYR: " + pxToDp(w) + " " + pxToDp(h) + " " + r);
-
-			if (forceDown || h < m_minimumHeightToEmbed || r >= 1) {
-
-				lp.addRule(RelativeLayout.BELOW, R.id.headline_header);
-
-				holder.headlineHeader.setBackgroundDrawable(null);
-				holder.flavorImageEmbedded = false;
-
-			} else {
-				lp.addRule(RelativeLayout.BELOW, 0);
-
-				TypedValue tv = new TypedValue();
-				if (m_activity.getTheme().resolveAttribute(R.attr.headlineHeaderBackground, tv, true)) {
-					holder.headlineHeader.setBackgroundColor(tv.data);
-				}
-
-				holder.flavorImageEmbedded = true;
-			}
-
-			view.setLayoutParams(lp);
-		}
-
-		private void adjustTitleTextView(int score, TextView tv, int position) {
-			int viewType = getItemViewType(position);
-			if (origTitleColors[viewType] == null)
-				// store original color
-				origTitleColors[viewType] = Integer.valueOf(tv.getCurrentTextColor());
-
-			if (score < Article.SCORE_LOW) {
-				tv.setPaintFlags(tv.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
-			} else if (score > Article.SCORE_HIGH) {
-				tv.setTextColor(titleHighScoreUnreadColor);
-				tv.setPaintFlags(tv.getPaintFlags() & ~Paint.STRIKE_THRU_TEXT_FLAG);
-			} else {
-				tv.setTextColor(origTitleColors[viewType].intValue());
-				tv.setPaintFlags(tv.getPaintFlags() & ~Paint.STRIKE_THRU_TEXT_FLAG);
-			}
-		}
-	}
-
-	private void releaseSurface() {
-		try {
-			if (m_mediaPlayer != null) {
-				m_mediaPlayer.release();
-			}
-		} catch (IllegalStateException e) {
-			e.printStackTrace();
-		}
-
-		try {
-			if (m_activeTexture != null) {
-				m_activeTexture.setVisibility(View.GONE);
-			}
-		} catch (IllegalStateException e) {
-			e.printStackTrace();
-		}
-	}
-
-	public void notifyUpdated() {
-		m_adapter.notifyDataSetChanged();
-	}
-
-	// returns cloned array without footers
-	public ArticleList getAllArticles() {
-		ArticleList tmp = (ArticleList) m_articles.clone();
-		tmp.stripFooters();
-
-		return tmp;
-	}
-
-    // if setting active doesn't make sense, scroll to whatever is passed to us
-	public void setActiveArticle(Article article) {
-		if (article != m_activeArticle && article != null) {
-
-            // only set active article when it makes sense (in DetailActivity)
-            if (getActivity() instanceof DetailActivity) {
-                m_activeArticle = article;
-				m_adapter.notifyDataSetChanged();
-            }
-
-			if (m_list != null) {
-				int position = getArticlePositionById(article.id);
-				m_list.scrollToPosition(position);
-			}
-		}
-	}
-
-	public void setSelection(ArticlesSelection select) {
-		for (Article a : m_articles)
-            a.selected = false;
-
-		if (select != ArticlesSelection.NONE) {
-			for (Article a : m_articles) {
-				if (select == ArticlesSelection.ALL || select == ArticlesSelection.UNREAD && a.unread) {
-					a.selected = true;
-				}
-			}
-		}
-
-        if (m_adapter != null) {
-            m_adapter.notifyDataSetChanged();
-        }
-	}
-
-    public Article getArticleAtPosition(int position) {
-		try {
-			return m_articles.get(position);
-		} catch (IndexOutOfBoundsException e) {
-			e.printStackTrace();
-		} catch (Exception e) {
-			e.printStackTrace();
-		}
-
-		return null;
-	}
-
-	public Article getArticleById(int id) {
-		for (Article a : m_articles) {
-			if (a.id == id)
-				return a;
-		}
-		return null;
-	}
-
-	public ArticleList getUnreadArticles() {
-		ArticleList tmp = new ArticleList();
-		for (Article a : m_articles) {
-			if (a.unread) tmp.add(a);
-		}
-		return tmp;
-	}
-
-	public Article getActiveArticle() {
-		return m_activeArticle;
-	}
-
-    public int getArticlePositionById(int id) {
-        for (int i = 0; i < m_articles.size(); i++) {
-            if (m_articles.get(i).id == id) {
-                return i + m_adapter.getHeaderCount();
+                    startActivity(intent);
+                }
             }
         }
 
-        return -1;
+        private void adjustVideoKindView(final ArticleViewHolder holder, final Article article) {
+            if (article.flavorImage != null) {
+                if (article.flavor_kind == Article.FLAVOR_KIND_YOUTUBE || "iframe".equalsIgnoreCase(article.flavorImage.tagName())) {
+                    holder.flavorVideoKindView.setImageResource(R.drawable.baseline_play_circle_outline_24);
+                    holder.flavorVideoKindView.setVisibility(View.VISIBLE);
+                } else if (article.flavor_kind == Article.FLAVOR_KIND_VIDEO || "video".equalsIgnoreCase(article.flavorImage.tagName())) {
+                    holder.flavorVideoKindView.setImageResource(R.drawable.baseline_play_circle_24);
+                    holder.flavorVideoKindView.setVisibility(View.VISIBLE);
+                } else {
+                    holder.flavorVideoKindView.setVisibility(View.INVISIBLE);
+                }
+            } else {
+                holder.flavorVideoKindView.setVisibility(View.INVISIBLE);
+            }
+        }
     }
 
-	public String getSearchQuery() {
-		return m_searchQuery;
-	}
+    private void releaseSurface() {
+        try {
+            if (m_mediaPlayer != null) {
+                m_mediaPlayer.release();
+            }
+        } catch (IllegalStateException e) {
+            e.printStackTrace();
+        }
 
-	public void setSearchQuery(String query) {
-		if (!m_searchQuery.equals(query)) {
-			m_searchQuery = query;
+        try {
+            if (m_activeTexture != null) {
+                m_activeTexture.setVisibility(View.GONE);
+            }
+        } catch (IllegalStateException e) {
+            e.printStackTrace();
+        }
+    }
 
-			// could be called before fragment view has been initialized
-			if (m_list != null) {
-				refresh(false);
-			}
-		}
-	}
+    public void scrollToArticle(Article article) {
+        int position = Application.getArticles().indexOf(article);
 
-	public Feed getFeed() {
-		return m_feed;
-	}
+        if (position != -1)
+            m_list.scrollToPosition(position);
+    }
 
-    public void setArticles(ArticleList articles) {
-        m_articles.clear();
-        m_articles.addAll(articles);
 
-		m_articles.add(new Article(Article.TYPE_AMR_FOOTER));
-
-        m_adapter.notifyDataSetChanged();
+    public Feed getFeed() {
+        return m_feed;
     }
 
     @Override
-	public void onPause() {
-		super.onPause();
+    public void onPause() {
+        super.onPause();
 
-		releaseSurface();
-	}
+        releaseSurface();
+    }
+
+    private void syncToSharedArticles() {
+        List<Article> tmp = new ArrayList<>(Application.getArticles());
+
+        if (m_prefs.getBoolean("headlines_mark_read_scroll", false))
+            tmp.add(new Article(Article.TYPE_AMR_FOOTER));
+
+        m_adapter.submitList(tmp);
+    }
+
+    /**
+     * Marks articles as read based on current scroll position
+     */
+    private void markVisibleArticlesAsRead() {
+        if (!m_prefs.getBoolean("headlines_mark_read_scroll", false)) {
+            return;
+        }
+
+        int firstVisibleItem = m_layoutManager.findFirstVisibleItemPosition();
+
+        for (int i = 0; i < firstVisibleItem; i++) {
+            try {
+                Article article = Application.getArticles().get(i);
+
+                if (article.unread && !m_readArticles.contains(article))
+                    m_readArticles.add(new Article(article));
+
+            } catch (IndexOutOfBoundsException e) {
+                e.printStackTrace();
+            }
+        }
+
+        // Mark articles as read if list is not loading
+        if (!m_readArticles.isEmpty()) {
+            ArticleModel model = Application.getArticlesModel();
+            if (!m_isLazyLoading && !model.isLoading()) {
+                Log.d(TAG, "marking articles as read, count=" + m_readArticles.size());
+                m_activity.setArticlesUnread(new ArrayList<>(m_readArticles), Article.UPDATE_SET_FALSE);
+                m_readArticles.clear();
+                new Handler(Looper.getMainLooper()).postDelayed(() -> m_activity.refresh(false), 100);
+            }
+        }
+    }
+
+    /**
+     * Scrolls the headlines list down by one page height
+     * @return true if scrolling was performed or refresh triggered
+     */
+    public boolean scrollDown() {
+        if (m_list == null) return false;
+
+        // Check if we can scroll down
+        if (!m_list.canScrollVertically(1)) {
+            // Already at bottom, trigger refresh instead
+            m_activity.refresh(false);
+            return true;
+        }
+
+        // Scroll down by one page (use view height as page size)
+        int pageHeight = m_list.getHeight();
+        m_list.scrollBy(0, pageHeight);
+
+        // Mark visible articles as read
+        markVisibleArticlesAsRead();
+
+        return true;
+    }
+
+    /**
+     * Scrolls the headlines list up by one page height
+     * @return true if scrolling was performed, false if already at top
+     */
+    public boolean scrollUp() {
+        if (m_list == null) return false;
+
+        // Check if we can scroll up
+        if (!m_list.canScrollVertically(-1)) {
+            return false; // Already at top
+        }
+
+        // Scroll up by one page (use view height as page size)
+        int pageHeight = m_list.getHeight();
+        m_list.scrollBy(0, -pageHeight);
+
+        // Mark visible articles as read
+        markVisibleArticlesAsRead();
+
+        return true;
+    }
 
 }

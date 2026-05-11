@@ -3,18 +3,21 @@
     <item
         android:id="@+id/selection_toggle_unread"
         app:showAsAction="always"
-        android:icon="@drawable/ic_email_open"
+        app:iconTint="?attr/colorControlNormal"
+        android:icon="@drawable/baseline_drafts_24"
         android:title="@string/selection_toggle_unread"/>
 
     <item
         android:id="@+id/selection_toggle_marked"
-        android:icon="@drawable/ic_star_outline"
+        android:icon="@drawable/baseline_star_outline_24"
+        app:iconTint="?attr/colorControlNormal"
         app:showAsAction="always"
         android:title="@string/selection_toggle_marked"/>
 
     <item
         android:id="@+id/selection_toggle_published"
-        android:icon="@drawable/ic_rss_box"
+        android:icon="@drawable/baseline_rss_feed_24"
+        app:iconTint="?attr/colorControlNormal"
         app:showAsAction="always"
         android:title="@string/selection_toggle_published"/>
 

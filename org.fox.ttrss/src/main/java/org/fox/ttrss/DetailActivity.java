@@ -3,341 +3,282 @@ package org.fox.ttrss;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Intent;
-import android.content.SharedPreferences;
-import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Bundle;
-import android.os.Handler;
-import android.preference.PreferenceManager;
 import android.util.Log;
+import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 
+import androidx.appcompat.widget.Toolbar;
+import androidx.fragment.app.FragmentTransaction;
+
+import com.google.android.material.bottomappbar.BottomAppBar;
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
 
 import org.fox.ttrss.types.Article;
-import org.fox.ttrss.types.ArticleList;
 import org.fox.ttrss.types.Feed;
 
-import androidx.appcompat.widget.Toolbar;
-import androidx.fragment.app.FragmentTransaction;
-import icepick.State;
-
 public class DetailActivity extends OnlineActivity implements HeadlinesEventListener {
-	private final String TAG = this.getClass().getSimpleName();
-	@State protected ArticleList m_articles = new ArticleList();
-
-	protected SharedPreferences m_prefs;
-    private Article m_activeArticle;
+    private static final String TAG = DetailActivity.class.getSimpleName();
+    protected BottomAppBar m_bottomAppBar;
 
     @SuppressLint("NewApi")
-	@Override
-	public void onCreate(Bundle savedInstanceState) {
-		m_prefs = PreferenceManager
-				.getDefaultSharedPreferences(getApplicationContext());
-
-		setAppTheme(m_prefs);
-
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-		if (m_prefs.getBoolean("force_phone_layout", false)) {
-			setContentView(R.layout.activity_detail_phone);
-		} else {
-			setContentView(R.layout.activity_detail);
-		}
+        if (m_prefs.getBoolean("force_phone_layout", false)) {
+            setContentView(R.layout.activity_detail_phone);
+        } else {
+            setContentView(R.layout.activity_detail);
+        }
 
-		Toolbar toolbar = findViewById(R.id.toolbar);
-		setSupportActionBar(toolbar);
-
-        m_forceDisableActionMode = isPortrait() || isSmallScreen();
-
+        Toolbar toolbar = findViewById(R.id.toolbar);
+        setSupportActionBar(toolbar);
         getSupportActionBar().setDisplayHomeAsUpEnabled(true);
         getSupportActionBar().setHomeButtonEnabled(true);
 
-		setSmallScreen(findViewById(R.id.sw600dp_anchor) == null);
-		
-		Application.getInstance().load(savedInstanceState);
+        setSmallScreen(findViewById(R.id.sw600dp_anchor) == null);
 
-        if (isPortrait()) {
-            View headlines = findViewById(R.id.headlines_fragment);
+        Application.getInstance().load(savedInstanceState);
 
-            if (headlines != null)
-        		headlines.setVisibility(View.GONE);
+        View headlines = findViewById(R.id.headlines_fragment);
+
+        if (headlines != null)
+            headlines.setVisibility(isPortrait() ? View.GONE : View.VISIBLE);
+
+        if (!isPortrait() && !isSmallScreen()) {
+            enableActionModeObserver();
         }
 
-		FloatingActionButton fab = findViewById(R.id.detail_fab);
+        m_loadingProgress = findViewById(R.id.loading_progress);
 
-		if (fab != null && m_prefs.getBoolean("enable_article_fab", true)) {
-			fab.show();
+        m_bottomAppBar = findViewById(R.id.detail_bottom_appbar);
 
-			fab.setOnClickListener(new View.OnClickListener() {
-				@Override
-				public void onClick(View view) {
-					if (m_activeArticle != null) {
-						openUri(Uri.parse(m_activeArticle.link));
-					}
-				}
-			});
-		}
+        if (m_bottomAppBar != null) {
+            m_bottomAppBar.setOnMenuItemClickListener(item -> {
+                Article activeArticle = Application.getArticlesModel().getActiveArticle();
+
+                if (activeArticle != null) {
+                    int itemId = item.getItemId();
+
+                    if (itemId == R.id.article_set_labels) {
+                        editArticleLabels(activeArticle);
+
+                        return true;
+                    } else if (itemId == R.id.toggle_attachments) {
+                        displayAttachments(activeArticle);
+
+                        return true;
+                    } else if (itemId == R.id.article_edit_note) {
+                        editArticleNote(activeArticle);
+
+                        return true;
+                    } else if (itemId == R.id.article_set_score) {
+                        setArticleScore(activeArticle);
+
+                        return true;
+                    } else if (itemId == R.id.toggle_unread) {
+                        Article articleClone = new Article(activeArticle);
+                        articleClone.unread = !articleClone.unread;
+
+                        saveArticleUnread(articleClone);
+                    }
+                }
+
+                return false;
+            });
+        }
+
+        FloatingActionButton fab = findViewById(R.id.detail_fab);
+
+        if (fab != null) {
+            if (m_prefs.getBoolean("enable_article_fab", true)) {
+                fab.show();
+
+                fab.setOnClickListener(view -> {
+                    Article activeArticle = Application.getArticlesModel().getActiveArticle();
+
+                    if (activeArticle != null)
+                        openUri(Uri.parse(activeArticle.link));
+                });
+            } else {
+                fab.hide();
+            }
+        }
 
         if (savedInstanceState == null) {
-			Intent i = getIntent();
-			
-			if (i.getExtras() != null) {
-				boolean shortcutMode = i.getBooleanExtra("shortcut_mode", false);
-				
-				Log.d(TAG, "is_shortcut_mode: " + shortcutMode);
-				
-				Feed tmpFeed;
-				
-				if (shortcutMode) {
-					int feedId = i.getIntExtra("feed_id", 0);
-					boolean isCat = i.getBooleanExtra("feed_is_cat", false);
-					String feedTitle = i.getStringExtra("feed_title");
-					
-					tmpFeed = new Feed(feedId, feedTitle, isCat);
+            Intent i = getIntent();
 
-					//Application.getInstance().m_loadedArticles.clear();
-				} else {
-					tmpFeed = i.getParcelableExtra("feed");
-				}
-				
-				final Feed feed = tmpFeed;
-				
-				//final Article article = i.getParcelableExtra("article");
-				final Article article = Application.getInstance().tmpArticle;
-				final String searchQuery = i.getStringExtra("searchQuery");
+            if (i.getExtras() != null) {
+                boolean shortcutMode = i.getBooleanExtra("shortcut_mode", false);
 
-                ArticleList tmp = Application.getInstance().tmpArticleList;
+                Log.d(TAG, "is_shortcut_mode: " + shortcutMode);
 
-                if (tmp != null) {
-                    m_articles.addAll(tmp);
+                Feed tmpFeed;
+
+                if (shortcutMode) {
+                    int feedId = i.getIntExtra("feed_id", 0);
+                    boolean isCat = i.getBooleanExtra("feed_is_cat", false);
+                    String feedTitle = i.getStringExtra("feed_title");
+
+                    tmpFeed = new Feed(feedId, feedTitle, isCat);
+                } else {
+                    tmpFeed = i.getParcelableExtra("feed");
                 }
+
+                final Feed activeFeed = tmpFeed;
+                final int openedArticleId = i.getIntExtra("openedArticleId", 0);
+                setActiveFeed(activeFeed);
 
                 FragmentTransaction ft = getSupportFragmentManager().beginTransaction();
 
-                final HeadlinesFragment hf = new HeadlinesFragment();
-                hf.initialize(feed, article, true, m_articles);
-                hf.setSearchQuery(searchQuery);
+                HeadlinesFragment hf = new HeadlinesFragment();
+                hf.initialize(activeFeed, true);
 
                 ft.replace(R.id.headlines_fragment, hf, FRAG_HEADLINES);
 
-				ArticlePager af = new ArticlePager();
-				af.initialize(article != null ? hf.getArticleById(article.id) : new Article(), feed, m_articles);
-				af.setSearchQuery(searchQuery);
+                ArticlePager ap = new ArticlePager();
+                ap.initialize(openedArticleId, activeFeed);
 
-				ft.replace(R.id.article_fragment, af, FRAG_ARTICLE);
+                ft.replace(R.id.article_fragment, ap, FRAG_ARTICLE);
+                ft.commit();
 
-				ft.commit();
-
-				if (feed != null)
-					setTitle(feed.title);
-			}
-		}
-	}
+                initBottomBarMenu();
+            }
+        }
+    }
 
     @Override
-    public void onConfigurationChanged(Configuration newConfig) {
-        super.onConfigurationChanged(newConfig);
+    public void invalidateOptionsMenu() {
+        super.invalidateOptionsMenu();
 
-        if (!isSmallScreen()) {
-            findViewById(R.id.headlines_fragment).setVisibility(isPortrait() ? View.GONE : View.VISIBLE);
+        initBottomBarMenu();
+    }
+
+    protected void initBottomBarMenu() {
+        if (m_bottomAppBar != null) {
+            Menu menu = m_bottomAppBar.getMenu();
+
+            menu.findItem(R.id.article_set_labels).setEnabled(getApiLevel() >= 1);
+            menu.findItem(R.id.article_edit_note).setEnabled(getApiLevel() >= 1);
+
+            Article activeArticle = Application.getArticlesModel().getActiveArticle();
+
+            if (activeArticle != null) {
+                if (activeArticle.score > 0) {
+                    menu.findItem(R.id.article_set_score).setIcon(R.drawable.baseline_trending_up_24);
+                } else if (activeArticle.score < 0) {
+                    menu.findItem(R.id.article_set_score).setIcon(R.drawable.baseline_trending_down_24);
+                } else {
+                    menu.findItem(R.id.article_set_score).setIcon(R.drawable.baseline_trending_flat_24);
+                }
+
+                menu.findItem(R.id.toggle_unread).setIcon(activeArticle.unread ? R.drawable.baseline_email_24 :
+                        R.drawable.baseline_drafts_24);
+
+                menu.findItem(R.id.toggle_attachments).setVisible(activeArticle.attachments != null && !activeArticle.attachments.isEmpty());
+            }
         }
+    }
 
-        m_forceDisableActionMode = isPortrait() || isSmallScreen();
+    @Override
+    protected void loginSuccess(boolean refresh) {
+        Log.d(TAG, "loginSuccess");
+
         invalidateOptionsMenu();
+
+        if (refresh) refresh();
     }
 
-	@Override
-	protected void refresh() {
-		super.refresh();
-	}
-	
-	@Override
-	protected void loginSuccess(boolean refresh) {
-		Log.d(TAG, "loginSuccess");
+    @Override
+    public void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
 
-		invalidateOptionsMenu();
-		
-		if (refresh) refresh();
-	}
-	
-	@Override
-	public void onSaveInstanceState(Bundle out) {
-		super.onSaveInstanceState(out);
+        Application.getInstance().save(out);
+    }
 
-		Application.getInstance().save(out);
-	}
-	
-	@Override
-	public boolean onOptionsItemSelected(MenuItem item) {
-        switch (item.getItemId()) {
-		case android.R.id.home:
+    @Override
+    public boolean onOptionsItemSelected(MenuItem item) {
+        if (item.getItemId() == android.R.id.home) {
             onBackPressed();
-			return true;
-		default:
-			Log.d(TAG, "onOptionsItemSelected, unhandled id=" + item.getItemId());
-			return super.onOptionsItemSelected(item);
-		}
-	}
-	
-	@Override
-	public void onResume() {
-		super.onResume();
-	}
+            return true;
+        }
+        Log.d(TAG, "onOptionsItemSelected, unhandled id=" + item.getItemId());
+        return super.onOptionsItemSelected(item);
+    }
 
-	@Override
-	protected void initMenu() {
-		super.initMenu();
+    @Override
+    protected void initMenu() {
+        super.initMenu();
 
-		if (m_menu != null && getSessionId() != null) {
-			m_menu.setGroupVisible(R.id.menu_group_feeds, false);
+        if (m_menu != null && getSessionId() != null) {
+            m_menu.setGroupVisible(R.id.menu_group_feeds, false);
 
-			//HeadlinesFragment hf = (HeadlinesFragment)getSupportFragmentManager().findFragmentByTag(FRAG_HEADLINES);
-			
-			m_menu.setGroupVisible(R.id.menu_group_headlines, !isPortrait() && !isSmallScreen());
-			//m_menu.findItem(R.id.headlines_toggle_sidebar).setVisible(!isPortrait() && !isSmallScreen());
-			m_menu.findItem(R.id.headlines_toggle_sort_order).setVisible(false);
+            m_menu.setGroupVisible(R.id.menu_group_headlines, !isPortrait() && !isSmallScreen());
 
-			ArticlePager af = (ArticlePager) getSupportFragmentManager().findFragmentByTag(FRAG_ARTICLE);
-			
-			m_menu.setGroupVisible(R.id.menu_group_article, af != null);
-			
-			if (af != null) {
-				if (af.getSelectedArticle() != null && af.getSelectedArticle().attachments != null && af.getSelectedArticle().attachments.size() > 0) {
-					/* if (!isCompatMode() && (isSmallScreen() || !isPortrait())) {
-						m_menu.findItem(R.id.toggle_attachments).setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
-					} */
-					//m_menu.findItem(R.id.toggle_attachments).setVisible(true);
-				} else {
-					/* if (!isCompatMode()) {
-						m_menu.findItem(R.id.toggle_attachments).setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
-					} */
-					//m_menu.findItem(R.id.toggle_attachments).setVisible(false);
-				}
-			}
-			
-			m_menu.findItem(R.id.search).setVisible(false);
-		}		
-	}
-	
-	@Override
-	public void onArticleListSelectionChange(ArticleList m_selectedArticles) {
-		invalidateOptionsMenu();
-	}
+            m_menu.findItem(R.id.catchup_above).setVisible(!isSmallScreen());
 
-	@Override
-	public void onArticleSelected(Article article) {
-		onArticleSelected(article, true);
-	}
+            ArticlePager af = (ArticlePager) getSupportFragmentManager().findFragmentByTag(FRAG_ARTICLE);
 
-	@Override
-	public void onArticleSelected(final Article article, boolean open) {
-		
-		if (article == null) return;
-		
-		if (article.unread) {
-			article.unread = false;
-			saveArticleUnread(article);
-		}
+            m_menu.setGroupVisible(R.id.menu_group_article, af != null);
 
-		try {
-			preloadUriIfAllowed(Uri.parse(article.link));
-		} catch (Exception e) {
-			e.printStackTrace();
-		}
-
-		if (!getSupportActionBar().isShowing()) getSupportActionBar().show();
-
-		if (open) {
-
-			new Handler().postDelayed(new Runnable() {
-				@Override
-				public void run() {
-                    ArticlePager af = (ArticlePager) getSupportFragmentManager().findFragmentByTag(FRAG_ARTICLE);
-					
-					if (af != null) {
-						af.setActiveArticle(article);
-					}
-				}
-			}, 250);
-
-		} else {
-			HeadlinesFragment hf = (HeadlinesFragment) getSupportFragmentManager().findFragmentByTag(FRAG_HEADLINES);
-			if (hf != null) {
-				hf.setActiveArticle(article);
-			}
-		}
-
-        m_activeArticle = article;
-
-		//Application.getInstance().m_activeArticle = article;
-		
-		invalidateOptionsMenu();
-		
-	}
-
-    public void showSidebar(boolean show) {
-        if (!isSmallScreen() && !isPortrait()) {
-            findViewById(R.id.headlines_fragment).setVisibility(show ? View.VISIBLE : View.GONE);
-            invalidateOptionsMenu();
+            m_menu.findItem(R.id.search).setVisible(false);
         }
     }
 
-	@Override
-	public void onHeadlinesLoaded(boolean appended) {
-		HeadlinesFragment hf = (HeadlinesFragment) getSupportFragmentManager().findFragmentByTag(FRAG_HEADLINES);
-		ArticlePager ap = (ArticlePager) getSupportFragmentManager().findFragmentByTag(FRAG_ARTICLE);
+    @Override
+    public void onArticleSelected(Article article) {
+
+        Article articleClone = new Article(article);
+
+        if (articleClone.unread) {
+            articleClone.unread = false;
+            saveArticleUnread(articleClone);
+        }
+
+        Application.getArticlesModel().setActive(articleClone);
+    }
+
+    @Override
+    public void onHeadlinesLoaded(boolean appended) {
+        setLoadingVisible(false);
+
+        ArticlePager ap = (ArticlePager) getSupportFragmentManager().findFragmentByTag(FRAG_ARTICLE);
 
         if (ap != null) {
-            ap.notifyUpdated();
+            ap.syncToSharedArticles();
         }
+    }
 
-		if (hf != null) {
-			Article article = hf.getActiveArticle();
-						
-			if (article == null && hf.getAllArticles().size() > 0) {
+    @Override
+    public void onHeadlinesLoadingProgress(int progress) {
+        setLoadingVisible(progress < 100);
+        setLoadingProgress(progress);
+    }
 
-				article = hf.getAllArticles().get(0);
-
-				hf.setActiveArticle(article);
-
-				FragmentTransaction ft = getSupportFragmentManager()
-						.beginTransaction();
-
-				ArticlePager af = new ArticlePager();
-				af.initialize(article, hf.getFeed(), m_articles);
-
-				ft.replace(R.id.article_fragment, af, FRAG_ARTICLE);
-				ft.commitAllowingStateLoss();
-			}
-		}
-	}
-	
-	@Override
-	public void onBackPressed() {
+    @Override
+    public void onBackPressed() {
         Intent resultIntent = new Intent();
-
-        Application.getInstance().tmpArticleList = m_articles;
-        resultIntent.putExtra("activeArticle", m_activeArticle);
 
         setResult(Activity.RESULT_OK, resultIntent);
 
-		try {
-			super.onBackPressed();
-		} catch (IllegalStateException e) {
-			// java.lang.IllegalStateException: Can not perform this action after onSaveInstanceState
-			e.printStackTrace();
-		}
+        try {
+            super.onBackPressed();
+        } catch (IllegalStateException e) {
+            // java.lang.IllegalStateException: Can not perform this action after onSaveInstanceState
+            e.printStackTrace();
+        }
     }
 
-	@Override
-	public void onPause() {
-		super.onPause();
+    @Override
+    public void onPause() {
+        super.onPause();
 
-		if (isFinishing()) {
-			overridePendingTransition(R.anim.slide_in_left, R.anim.slide_out_right);
-		}
+        if (isFinishing()) {
+            overridePendingTransition(R.anim.slide_in_left, R.anim.slide_out_right);
+        }
 
-	}
+    }
 }

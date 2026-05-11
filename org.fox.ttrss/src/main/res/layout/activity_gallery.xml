@@ -1,29 +1,26 @@
 <RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:fitsSystemWindows="true"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/article_images"
     android:layout_width="fill_parent"
     android:animateLayoutChanges="true"
-    android:background="@android:color/black"
     android:layout_height="fill_parent">
 
-    <com.bogdwellers.pinchtozoom.view.ImageViewPager
+    <androidx.viewpager2.widget.ViewPager2
         android:id="@+id/gallery_pager"
         android:layout_width="fill_parent"
         android:layout_height="fill_parent"
         android:layout_alignParentTop="true" />
 
-    <ImageView
+    <com.google.android.material.button.MaterialButton
+        style="?attr/materialIconButtonStyle"
         android:id="@+id/gallery_overflow"
-        android:clickable="true"
         android:layout_width="wrap_content"
-        android:layout_height="26dp"
+        android:layout_height="wrap_content"
         android:layout_weight="0"
-        android:background="@drawable/ripple"
-        android:src="@drawable/ic_dots_vertical_circle"
+        app:icon="@drawable/baseline_more_vert_24"
         android:layout_alignParentRight="true"
-        android:tint="?colorAccent"
-        android:layout_marginRight="8dp"
-        android:layout_marginTop="@dimen/activity_vertical_margin" />
+        android:layout_marginTop="48dp"
+        app:iconTint="?colorTertiary" />
 
     <ProgressBar
         style="?android:attr/progressBarStyleHorizontal"
@@ -41,12 +38,14 @@
         android:layout_marginLeft="@dimen/activity_horizontal_margin"
         android:layout_marginRight="@dimen/activity_horizontal_margin" />
 
-    <me.relex.circleindicator.CircleIndicator
+    <me.relex.circleindicator.CircleIndicator3
         android:id="@+id/gallery_pager_indicator"
         android:layout_width="fill_parent"
-        android:layout_height="40dp"
+        android:layout_height="32dp"
+        android:layout_marginBottom="55dp"
         android:layout_alignParentBottom="true"
         android:layout_alignParentLeft="true"
+        app:ci_drawable="@drawable/indicator_dot"
         android:layout_alignParentStart="true"
         android:visibility="visible" />
 

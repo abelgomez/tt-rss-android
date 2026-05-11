@@ -10,9 +10,13 @@ import android.net.ConnectivityManager;
 import android.net.NetworkInfo;
 import android.os.Build;
 import android.os.Handler;
-import android.preference.PreferenceManager;
+import android.os.Looper;
 import android.util.Log;
 import android.widget.RemoteViews;
+
+import androidx.annotation.NonNull;
+import androidx.core.app.JobIntentService;
+import androidx.preference.PreferenceManager;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -24,11 +28,8 @@ import org.fox.ttrss.util.SimpleLoginManager;
 
 import java.util.HashMap;
 
-import androidx.annotation.NonNull;
-import androidx.core.app.JobIntentService;
-
 public class WidgetUpdateService extends JobIntentService {
-    private final String TAG = this.getClass().getSimpleName();
+    private static final String TAG = WidgetUpdateService.class.getSimpleName();
     private SharedPreferences m_prefs;
 
     public static final int UPDATE_RESULT_OK = 0;
@@ -58,19 +59,16 @@ public class WidgetUpdateService extends JobIntentService {
                 Log.d(TAG, "service update requested but network is not available, try: " + retryCount);
 
                 if (retryCount < 10) {
-                    new Handler().postDelayed(new Runnable() {
-                        @Override
-                        public void run() {
-                            Intent serviceIntent = new Intent(getApplicationContext(), WidgetUpdateService.class);
-                            serviceIntent.putExtra("retryCount", retryCount + 1);
+                    new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                        Intent serviceIntent = new Intent(getApplicationContext(), WidgetUpdateService.class);
+                        serviceIntent.putExtra("retryCount", retryCount + 1);
 
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                                startForegroundService(serviceIntent);
-                            } else {
-                                startService(serviceIntent);
-                            }
-
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            startForegroundService(serviceIntent);
+                        } else {
+                            startService(serviceIntent);
                         }
+
                     }, 3 * 1000);
                 } else {
                     updateWidgets(-1, UPDATE_RESULT_ERROR_OTHER);
@@ -83,7 +81,7 @@ public class WidgetUpdateService extends JobIntentService {
             m_prefs = PreferenceManager
                     .getDefaultSharedPreferences(getApplicationContext());
 
-            if (m_prefs.getString("ttrss_url", "").trim().length() == 0) {
+            if (m_prefs.getString("ttrss_url", "").trim().isEmpty()) {
 
                 updateWidgets(-1, UPDATE_RESULT_ERROR_NEED_CONF);
 
@@ -124,13 +122,10 @@ public class WidgetUpdateService extends JobIntentService {
 
                         final String fSessionId = sessionId;
 
-                        HashMap<String, String> umap = new HashMap<String, String>() {
-                            {
-                                put("op", "getUnread");
-                                put("feed_id", String.valueOf(feedId));
-                                put("sid", fSessionId);
-                            }
-                        };
+                        HashMap<String, String> umap = new HashMap<>();
+                        umap.put("op", "getUnread");
+                        umap.put("feed_id", String.valueOf(feedId));
+                        umap.put("sid", fSessionId);
 
                         aru.execute(umap);
                     }
@@ -182,7 +177,7 @@ public class WidgetUpdateService extends JobIntentService {
         return networkInfo != null && networkInfo.isConnected();
     }
 
-	public void updateWidgets(int unread, int resultCode) {
+    public void updateWidgets(int unread, int resultCode) {
         Log.d(TAG, "updateWidgets:" + unread + " " + resultCode);
 
         Context context = getApplicationContext();
@@ -194,12 +189,12 @@ public class WidgetUpdateService extends JobIntentService {
         updateWidgetsText(context, appWidgetManager, appWidgetIds, unread, resultCode);
 
         if (resultCode != UPDATE_IN_PROGRESS) stopSelf();
-	}
+    }
 
     private void updateWidgetsText(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds, int unread, int resultCode) {
 
         Intent intent = new Intent(context, OnlineActivity.class);
-        PendingIntent pendingIntent = PendingIntent.getActivity(context, 0, intent, 0);
+        PendingIntent pendingIntent = PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE);
 
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_small);
         views.setOnClickPendingIntent(R.id.widget_main, pendingIntent);

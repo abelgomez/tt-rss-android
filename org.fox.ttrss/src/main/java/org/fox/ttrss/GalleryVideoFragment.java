@@ -15,19 +15,35 @@ import android.view.ViewGroup;
 import android.widget.ImageView;
 import android.widget.MediaController;
 
+import androidx.core.view.ViewCompat;
+
 import java.io.IOException;
 
-import androidx.core.app.ActivityCompat;
-import androidx.core.view.ViewCompat;
-import icepick.State;
-
 public class GalleryVideoFragment extends GalleryBaseFragment {
-    private final String TAG = this.getClass().getSimpleName();
+    private static final String TAG = GalleryVideoFragment.class.getSimpleName();
 
-    @State String m_url;
-    @State String m_coverUrl;
+    String m_url;
+    String m_coverUrl;
     MediaPlayer m_mediaPlayer;
-    private boolean m_userVisibleHint = false;
+    Surface m_surface;
+
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+
+        if (savedInstanceState != null) {
+            m_url = savedInstanceState.getString("m_url");
+            m_coverUrl = savedInstanceState.getString("m_coverUrl");
+        }
+    }
+
+    @Override
+    public void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+
+        out.putString("m_url", m_url);
+        out.putString("m_coverUrl", m_coverUrl);
+    }
 
     @Override
     public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
@@ -41,99 +57,44 @@ public class GalleryVideoFragment extends GalleryBaseFragment {
 
         registerForContextMenu(imgView);
 
-        /*final GlideDrawableImageViewTarget glideImage = new GlideDrawableImageViewTarget(imgView);
+        // ActivityCompat.startPostponedEnterTransition(m_activity);
 
-        Glide.with(this)
-                .load(m_coverUrl)
-                //.dontAnimate()
-                .diskCacheStrategy(DiskCacheStrategy.ALL)
-                .skipMemoryCache(false)
-                .listener(new RequestListener<String, GlideDrawable>() {
-                    @Override
-                    public boolean onException(Exception e, String model, Target<GlideDrawable> target, boolean isFirstResource) {
-                        ActivityCompat.startPostponedEnterTransition(m_activity);
+        view.findViewById(R.id.flavor_image_progress).setVisibility(View.VISIBLE);
 
-                        initializeVideoPlayer(view);
-                        return false;
-                    }
-
-                    @Override
-                    public boolean onResourceReady(GlideDrawable resource, String model, Target<GlideDrawable> target, boolean isFromMemoryCache, boolean isFirstResource) {
-                        ActivityCompat.startPostponedEnterTransition(m_activity);
-
-                        initializeVideoPlayer(view);
-                        return false;
-                    }
-                })
-                .into(glideImage); */
-
-        ActivityCompat.startPostponedEnterTransition(m_activity);
         initializeVideoPlayer(view);
 
         return view;
     }
 
-    @Override
-    public void setUserVisibleHint(boolean isVisibleToUser) {
-        super.setUserVisibleHint(isVisibleToUser);
-        m_userVisibleHint = isVisibleToUser;
-
-        Log.d(TAG, "setUserVisibleHint: " + isVisibleToUser);
-
-        if (getView() == null) return;
-
-        try {
-
-            if (isVisibleToUser) {
-                if (m_mediaPlayer != null && !m_mediaPlayer.isPlaying()) {
-                    m_mediaPlayer.start();
-                }
-
-            } else {
-                if (m_mediaPlayer != null && m_mediaPlayer.isPlaying()) {
-                    m_mediaPlayer.pause();
-                }
-            }
-        } catch (IllegalStateException e) {
-            e.printStackTrace();
-        }
-
-    }
-
     private void initializeVideoPlayer(final View view) {
-
-        //Log.d(TAG, "initializeVideoPlayer: " + m_activity + " " + view);
-
-
-        final MediaController m_mediaController = new MediaController(m_activity);
+        final MediaController mediaController = new MediaController(m_activity);
         final TextureView textureView = view.findViewById(R.id.flavor_video);
 
         registerForContextMenu(textureView);
 
-        textureView.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                try {
-                    if (!m_mediaController.isShowing())
-                        m_mediaController.show(5000);
-                    else
-                        m_mediaController.hide();
-                } catch (Exception e) {
-                    e.printStackTrace();
-                }
+        textureView.setOnClickListener(v -> {
+            try {
+
+                if (mediaController.isShowing())
+                    mediaController.hide();
+                else
+                    mediaController.show();
+
+            } catch (Exception e) {
+                e.printStackTrace();
             }
         });
 
-        m_mediaController.setAnchorView(textureView);
+        mediaController.setAnchorView(textureView);
 
         textureView.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
             @Override
             public void onSurfaceTextureAvailable(SurfaceTexture surface, int width, int height) {
-                Surface s = new Surface(surface);
+                m_surface = new Surface(surface);
 
                 m_mediaPlayer = new MediaPlayer();
 
-                m_mediaController.setMediaPlayer(new MediaController.MediaPlayerControl() {
+                mediaController.setMediaPlayer(new MediaController.MediaPlayerControl() {
                     @Override
                     public void start() {
                         m_mediaPlayer.start();
@@ -190,7 +151,7 @@ public class GalleryVideoFragment extends GalleryBaseFragment {
                     }
                 });
 
-                m_mediaPlayer.setSurface(s);
+                m_mediaPlayer.setSurface(m_surface);
 
                 try {
                     m_mediaPlayer.setDataSource(m_url);
@@ -199,22 +160,16 @@ public class GalleryVideoFragment extends GalleryBaseFragment {
                     e.printStackTrace();
                 }
 
-                m_mediaPlayer.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
-                    @Override
-                    public void onPrepared(MediaPlayer mp) {
-                        getView().findViewById(R.id.flavor_image).setVisibility(View.GONE);
-                        getView().findViewById(R.id.flavor_image_progress).setVisibility(View.GONE);
+                m_mediaPlayer.setOnPreparedListener(mp -> {
+                    view.findViewById(R.id.flavor_image_progress).setVisibility(View.GONE);
 
-                        try {
-                            resizeSurface(textureView);
-                            mp.setLooping(true);
+                    try {
+                        resizeSurface(textureView);
+                        mp.setLooping(true);
 
-                            if (m_userVisibleHint) {
-                                mp.start();
-                            }
-                        } catch (IllegalStateException e) {
-                            e.printStackTrace();
-                        }
+                        mp.start();
+                    } catch (IllegalStateException e) {
+                        e.printStackTrace();
                     }
                 });
 
@@ -232,6 +187,10 @@ public class GalleryVideoFragment extends GalleryBaseFragment {
                     m_mediaPlayer.release();
                 } catch (Exception e) {
                     e.printStackTrace();
+                }
+                if (m_surface != null) {
+                    m_surface.release();
+                    m_surface = null;
                 }
                 return false;
             }
@@ -267,7 +226,7 @@ public class GalleryVideoFragment extends GalleryBaseFragment {
         android.view.ViewGroup.LayoutParams lp = surfaceView.getLayoutParams();
         lp.width = (int) containerWidth;
         lp.height = (int) ((videoHeight / videoWidth) * containerWidth);
-        if(lp.height > containerHeight) {
+        if (lp.height > containerHeight) {
             lp.width = (int) ((videoWidth / videoHeight) * containerHeight);
             lp.height = (int) containerHeight;
         }

@@ -1,46 +1,69 @@
 package org.fox.ttrss.glide;
 
-import java.io.*;
-import java.util.*;
-
 import android.content.Context;
-import android.os.*;
+import android.graphics.BitmapFactory;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Size;
 
-import com.bumptech.glide.*;
+import com.bumptech.glide.Glide;
+import com.bumptech.glide.Registry;
+import com.bumptech.glide.annotation.GlideModule;
 import com.bumptech.glide.integration.okhttp3.OkHttpUrlLoader;
 import com.bumptech.glide.load.model.GlideUrl;
-import com.bumptech.glide.module.GlideModule;
+import com.bumptech.glide.module.AppGlideModule;
 
-import okhttp3.*;
-import okio.*;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.HashMap;
+import java.util.Map;
 
-public class OkHttpProgressGlideModule implements GlideModule {
-    @Override public void applyOptions(Context context, GlideBuilder builder) {
+import okhttp3.HttpUrl;
+import okhttp3.Interceptor;
+import okhttp3.MediaType;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.Response;
+import okhttp3.ResponseBody;
+import okio.Buffer;
+import okio.BufferedSource;
+import okio.ForwardingSource;
+import okio.Okio;
+import okio.Source;
 
-    }
-    @Override public void registerComponents(Context context, Glide glide) {
+@GlideModule
+public class OkHttpProgressGlideModule extends AppGlideModule {
+    @Override
+    public void registerComponents(Context context, Glide glide, Registry registry) {
         OkHttpClient client = new OkHttpClient.Builder()
                 .addNetworkInterceptor(createInterceptor(new DispatchingProgressListener()))
                 .build();
-        glide.register(GlideUrl.class, InputStream.class, new OkHttpUrlLoader.Factory(client));
+
+        // registry.append() doesn't work...
+        registry.prepend(GlideUrl.class, InputStream.class, new OkHttpUrlLoader.Factory(client));
+
+        registry.prepend(File.class, BitmapFactory.Options.class, new BitmapSizeDecoder());
+        registry.register(BitmapFactory.Options.class, Size.class, new OptionsSizeResourceTranscoder());
     }
 
-    private static Interceptor createInterceptor(final ResponseProgressListener listener) {
-        return new Interceptor() {
-            @Override public Response intercept(Chain chain) throws IOException {
-                Request request = chain.request();
-                Response response = chain.proceed(request);
-                return response.newBuilder()
-                        .body(new OkHttpProgressResponseBody(request.url(), response.body(), listener))
-                        .build();
-            }
+    public static Interceptor createInterceptor(final ResponseProgressListener listener) {
+        return chain -> {
+            Request request = chain.request();
+            Response response = chain.proceed(request);
+
+            return response.newBuilder()
+                    .body(new OkHttpProgressResponseBody(request.url(), response.body(), listener))
+                    .build();
         };
     }
 
     public interface UIProgressListener {
         void onProgress(long bytesRead, long expectedLength);
+
         /**
          * Control how often the listener needs an update. 0% and 100% will always be dispatched.
+         *
          * @return in percentage (0.2 = call {@link #onProgress} around every 0.2 percent of progress)
          */
         float getGranualityPercentage();
@@ -49,11 +72,12 @@ public class OkHttpProgressGlideModule implements GlideModule {
     public static void forget(String url) {
         DispatchingProgressListener.forget(url);
     }
+
     public static void expect(String url, UIProgressListener listener) {
         DispatchingProgressListener.expect(url, listener);
     }
 
-    private interface ResponseProgressListener {
+    public interface ResponseProgressListener {
         void update(HttpUrl url, long bytesRead, long contentLength);
     }
 
@@ -62,6 +86,7 @@ public class OkHttpProgressGlideModule implements GlideModule {
         private static final Map<String, Long> PROGRESSES = new HashMap<>();
 
         private final Handler handler;
+
         DispatchingProgressListener() {
             this.handler = new Handler(Looper.getMainLooper());
         }
@@ -70,12 +95,15 @@ public class OkHttpProgressGlideModule implements GlideModule {
             LISTENERS.remove(url);
             PROGRESSES.remove(url);
         }
+
         static void expect(String url, UIProgressListener listener) {
             LISTENERS.put(url, listener);
         }
 
-        @Override public void update(HttpUrl url, final long bytesRead, final long contentLength) {
+        @Override
+        public void update(HttpUrl url, final long bytesRead, final long contentLength) {
             //System.out.printf("%s: %d/%d = %.2f%%%n", url, bytesRead, contentLength, (100f * bytesRead) / contentLength);
+            //Log.d("resource progress", "url=" + url + " bytesRead="+ bytesRead + " of " + contentLength);
 
             String key = url.toString();
             final UIProgressListener listener = LISTENERS.get(key);
@@ -87,11 +115,7 @@ public class OkHttpProgressGlideModule implements GlideModule {
                 forget(key);
             }
             if (needsDispatch(key, bytesRead, contentLength, listener.getGranualityPercentage())) {
-                handler.post(new Runnable() {
-                    @Override public void run() {
-                        listener.onProgress(bytesRead, contentLength);
-                    }
-                });
+                handler.post(() -> listener.onProgress(bytesRead, contentLength));
             }
         }
 
@@ -100,7 +124,7 @@ public class OkHttpProgressGlideModule implements GlideModule {
                 return true;
             }
             float percent = 100f * current / total;
-            long currentProgress = (long)(percent / granularity);
+            long currentProgress = (long) (percent / granularity);
             Long lastProgress = PROGRESSES.get(key);
             if (lastProgress == null || currentProgress != lastProgress) {
                 PROGRESSES.put(key, currentProgress);
@@ -111,29 +135,32 @@ public class OkHttpProgressGlideModule implements GlideModule {
         }
     }
 
-    private static class OkHttpProgressResponseBody extends ResponseBody {
+    public static class OkHttpProgressResponseBody extends ResponseBody {
         private final HttpUrl url;
         private final ResponseBody responseBody;
         private final ResponseProgressListener progressListener;
         private BufferedSource bufferedSource;
 
-        OkHttpProgressResponseBody(HttpUrl url, ResponseBody responseBody,
-                                   ResponseProgressListener progressListener) {
+        public OkHttpProgressResponseBody(HttpUrl url, ResponseBody responseBody,
+                                          ResponseProgressListener progressListener) {
 
             this.url = url;
             this.responseBody = responseBody;
             this.progressListener = progressListener;
         }
 
-        @Override public MediaType contentType() {
+        @Override
+        public MediaType contentType() {
             return responseBody.contentType();
         }
 
-        @Override public long contentLength() {
+        @Override
+        public long contentLength() {
             return responseBody.contentLength();
         }
 
-        @Override public BufferedSource source() {
+        @Override
+        public BufferedSource source() {
             if (bufferedSource == null) {
                 bufferedSource = Okio.buffer(source(responseBody.source()));
             }
@@ -143,7 +170,9 @@ public class OkHttpProgressGlideModule implements GlideModule {
         private Source source(Source source) {
             return new ForwardingSource(source) {
                 long totalBytesRead = 0L;
-                @Override public long read(Buffer sink, long byteCount) throws IOException {
+
+                @Override
+                public long read(Buffer sink, long byteCount) throws IOException {
                     long bytesRead = super.read(sink, byteCount);
                     long fullLength = responseBody.contentLength();
                     if (bytesRead == -1) { // this source is exhausted

@@ -7,12 +7,12 @@
     <string name="login_login">Accedi</string>
     <string name="logout">Esci</string>
     <string name="login">Accedi</string>
-    <string name="debugging">Debugging</string>
+    <string name="debugging">Debug</string>
     <string name="password">Password</string>
     <string name="default_url">http://esempio.dominio/tt-rss/</string>
     <string name="look_and_feel">Interfaccia</string>
     <string name="pref_theme">Tema</string>
-    <string name="ttrss_url">Tiny Tiny RSS URL</string>
+    <string name="ttrss_url">URL di Tiny Tiny RSS</string>
     <string name="theme_light">Chiaro</string>
     <string name="theme_dark">Scuro</string>
     <string name="preferences">Preferenze</string>
@@ -29,7 +29,6 @@
     <string name="sort_feeds_by_unread">Ordina i notiziari per numero di articoli non letti</string>
     <string name="ssl_trust_any">Accetta qualsiasi certificato</string>
     <string name="category_browse_feeds">Naviga i notiziari</string>
-    <string name="blank"/>
     <string name="transport_debugging">Scrivi in un log i dati inviati e ricevuti</string>
     <string name="article_toggle_marked">(non)Stella</string>
     <string name="article_toggle_unread">(non)Letto</string>
@@ -48,7 +47,7 @@
     <string name="article_mark_read_above">Segna sopra come letti</string>
     <string name="http_login_summary">Opzionale. Compila questo solo se la tua istanza di tt-rss è protetta tramite autenticazione HTTP Basica</string>
     <string name="login_summary">Non necessario per la modalità utente singolo</string>
-    <string name="ttrss_url_summary">URL dell\'istanza di tt-rss, es. http://sito.it/tt-rss/</string>
+    <string name="ttrss_url_summary">https://example.com/tt-rss</string>
     <string name="enable_cats">Abilita categorie di notiziari</string>
     <string name="no_caption_to_display">Nessuna etichetta da mostrare</string>
     <string name="browse_cats_like_feeds">Naviga le categorie come notiziari</string>
@@ -120,10 +119,12 @@
     <string name="error_ssl_hostname_rejected">Errore: SSL dell\'hostname non verificato</string>
     <plurals name="article_comments">
         <item quantity="one">%1$d commento</item>
+        <item quantity="many">%1$d commenti</item>
         <item quantity="other">%1$d commenti</item>
     </plurals>
     <plurals name="trial_mode_prompt">
-        <item quantity="one">Modalità demo, solo %1$d rimasto.</item>
+        <item quantity="one">Modalità demo, solo %1$d giorno rimasto.</item>
+        <item quantity="many">Modalità demo, %1$d giorni rimasti.</item>
         <item quantity="other">Modalità demo, %1$d giorni rimasti.</item>
     </plurals>
     <string name="trial_purchase">Sblocca la versione completa</string>
@@ -167,12 +168,14 @@
     <string name="pref_headlines_mark_read_scroll_long">Gli articoli verranno segnati come letti quando si scorre oltre di essi</string>
     <plurals name="mark_num_headlines_as_read">
         <item quantity="one">Segna %1$d articolo come letto?</item>
+        <item quantity="many">Segna %1$d articoli come letti?</item>
         <item quantity="other">Segna %1$d articoli come letti?</item>
     </plurals>
     <string name="prefs_confirm_headlines_catchup">Confermi la segnatura degli articoli come letti</string>
     <string name="author_formatted">di %1$s</string>
     <plurals name="n_unread_articles">
         <item quantity="one">Nessun articolo non letto</item>
+        <item quantity="many">%1$d articoli non letti</item>
         <item quantity="other">%1$d articoli non letti</item>
     </plurals>
     <string name="pref_headline_font_size">Dimensione testo</string>
@@ -283,4 +286,33 @@
     <string name="prefs_headline_request_size">Quanti titoli richiedere</string>
     <string name="prefs_always_open_uri_summary">Apri gli articoli direttamente nel browser, invece di visualizzare il dettaglio</string>
     <string name="prefs_always_open_uri">Apri sempre nel browser</string>
+    <string name="img_share_image">Condividi immagine</string>
+    <string name="img_share_failed_to_load">Errore nel caricamento dell\'immagine da condividere</string>
+    <string name="open_on_startup">Apri all\'avvio</string>
+    <string name="set_score">Imposta un punteggio</string>
+    <string name="score_invalid">Punteggio non valido</string>
+    <string name="check_for_updates_summary">Controlla aggiornamenti dell\'app all\'avvio</string>
+    <string name="dont_open_anything">Niente</string>
+    <string name="img_share_url">Condividi URL</string>
+    <string name="update_categories">Aggiorna le categorie</string>
+    <string name="score_for_this_article">Dai un punteggio a questo articolo</string>
+    <string name="check_for_updates">Controlla aggiornamenti</string>
+    <string name="blank">" "</string>
+    <string name="headlines_display_mode">Imposta modalità di visualizzazione</string>
+    <string name="catchup_dialog_title_search">Segna i risultati della ricerca %1$s come letti?</string>
+    <string name="article_enable_javascript_summary">Alcuni player video basati su iframe richiedono JavaScript, attivalo con cautela</string>
+    <string name="article_edit_note">Modifica la nota</string>
+    <string name="article_enable_javascript">Attiva JavaScript</string>
+    <string name="error_bad_request">Errore: 400 bad request</string>
+    <string name="window_secure_mode_summary">Disattiva gli screenshot e nascondi la finestra dei contenuti su schermi non sicuri</string>
+    <string name="crash_dialog_text_email">Sfortunatamente, Tiny Tiny RSS ha smesso di funzionare. Vuoi inviare un report via email?</string>
+    <string name="error_success">Operazione completata con successo</string>
+    <string name="headlines_set_display_mode">Imposta la modalità video</string>
+    <string name="confirm_catchup_above_title">Vuoi segnare come letti tutti gli articoli prima di \"%1s\"?</string>
+    <string name="window_secure_mode">Modalità schermo sicuro</string>
+    <string name="enable_dynamic_colors_summary">Colora la IU a seconda delle impostazioni del colore del tuo dispositivo</string>
+    <string name="enable_dynamic_colors">Colori dinamici</string>
+    <string name="enable_icon_tinting">Attiva la colorazione delle icone</string>
+    <string name="enable_icon_tinting_summary">Disattiva se hai problemi a distinguere le icone a causa del loro colore</string>
+    <string name="expand_special_cat">Espandi le categorie speciali</string>
 </resources>

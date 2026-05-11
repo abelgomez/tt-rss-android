@@ -5,8 +5,8 @@ import android.os.Bundle;
 import android.view.ContextMenu;
 import android.view.View;
 
-public class GalleryBaseFragment extends StateSavedFragment {
-    private final String TAG = this.getClass().getSimpleName();
+public class GalleryBaseFragment extends androidx.fragment.app.Fragment {
+    private static final String TAG = GalleryBaseFragment.class.getSimpleName();
     protected GalleryActivity m_activity;
 
     @Override

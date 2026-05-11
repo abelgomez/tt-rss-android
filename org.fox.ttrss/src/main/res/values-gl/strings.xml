@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="login">Acceso</string>
+    <string name="password">Contrasinal</string>
+    <string name="preferences">Axustes</string>
+    <string name="look_and_feel">Interface</string>
+    <string name="login_in_progress">Accedendo…</string>
+    <string name="login_need_configure">Primeiro debes configurar a aplicación.</string>
+    <string name="login_ready">Preparada para acceder.</string>
+    <string name="login_login">Acceder</string>
+    <string name="debugging">Depuración</string>
+    <string name="default_url">http://exemplo.dominio/tt-rss/</string>
+    <string name="pref_theme">Decorado</string>
+    <string name="ttrss_url">URL de Tiny Tiny RSS</string>
+    <string name="theme_light">Claro</string>
+    <string name="theme_dark">Escuro</string>
+    <string name="http_authentication">Autenticación HTTP</string>
+    <string name="loading_message">Cargando, agarda…</string>
+    <string name="connection">Conexión</string>
+    <string name="unread_only">Só sen ler</string>
+    <string name="share_article">Compartir artigo</string>
+    <string name="sort_feeds_by_unread">Orde das canles por Artigos sen ler</string>
+    <string name="ssl_trust_any">Aceptar calquera certificado</string>
+    <string name="category_browse_feeds">Ver as canles</string>
+    <string name="catchup">Marcar como lido</string>
+    <plurals name="article_comments">
+        <item quantity="one">%1$d comentario</item>
+        <item quantity="other">%1$d comentarios</item>
+    </plurals>
+    <plurals name="trial_mode_prompt">
+        <item quantity="one">Modo de proba, só queda un día.</item>
+        <item quantity="other">Modo de proba, quedan %1$d días.</item>
+    </plurals>
+    <plurals name="mark_num_headlines_as_read">
+        <item quantity="one">Marcar %1$d artigo como lido?</item>
+        <item quantity="other">Marcar %1$d artigos como lidos?</item>
+    </plurals>
+    <plurals name="n_unread_articles">
+        <item quantity="one">Un artigo sen ler</item>
+        <item quantity="other">%1$d artigos sen ler</item>
+    </plurals>
+</resources>

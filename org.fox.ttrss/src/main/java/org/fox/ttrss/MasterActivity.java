@@ -2,96 +2,87 @@ package org.fox.ttrss;
 
 
 import android.annotation.SuppressLint;
-import android.app.AlertDialog;
 import android.app.Dialog;
-import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Bundle;
-import android.os.Handler;
-import android.preference.PreferenceManager;
 import android.util.Log;
-import android.view.Gravity;
 import android.view.MenuItem;
 import android.view.View;
 
+import androidx.appcompat.app.ActionBarDrawerToggle;
+import androidx.appcompat.widget.Toolbar;
+import androidx.core.graphics.Insets;
+import androidx.core.view.GravityCompat;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.drawerlayout.widget.DrawerLayout;
+import androidx.fragment.app.Fragment;
+import androidx.fragment.app.FragmentTransaction;
+
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
 import com.google.gson.JsonElement;
 
 import org.fox.ttrss.types.Article;
-import org.fox.ttrss.types.ArticleList;
 import org.fox.ttrss.types.Feed;
-import org.fox.ttrss.types.FeedCategory;
 
 import java.util.Date;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 
-import androidx.appcompat.app.ActionBarDrawerToggle;
-import androidx.appcompat.widget.Toolbar;
-import androidx.drawerlayout.widget.DrawerLayout;
-import androidx.fragment.app.Fragment;
-import androidx.fragment.app.FragmentTransaction;
-import icepick.State;
-
 public class MasterActivity extends OnlineActivity implements HeadlinesEventListener {
-	private final String TAG = this.getClass().getSimpleName();
-	
-	private static final int HEADLINES_REQUEST = 1;
-	
-	protected SharedPreferences m_prefs;
-	protected long m_lastRefresh = 0;
-	protected long m_lastWidgetRefresh = 0;
-	
-	@State protected boolean m_feedIsSelected = false;
-    @State protected boolean m_userFeedSelected = false;
+    private static final String TAG = MasterActivity.class.getSimpleName();
+
+    private static final int HEADLINES_REQUEST = 1;
+
+    protected long m_lastRefresh = 0;
+    protected long m_lastWidgetRefresh = 0;
 
     private ActionBarDrawerToggle m_drawerToggle;
     private DrawerLayout m_drawerLayout;
 
-	@SuppressLint("NewApi")
-	@Override
-	public void onCreate(Bundle savedInstanceState) {
-		m_prefs = PreferenceManager
-				.getDefaultSharedPreferences(getApplicationContext());
+    @SuppressLint("NewApi")
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
 
-		setAppTheme(m_prefs);
+        if (m_prefs.getBoolean("force_phone_layout", false)) {
+            setContentView(R.layout.activity_master_phone);
+        } else {
+            setContentView(R.layout.activity_master);
+        }
 
-		super.onCreate(savedInstanceState);
+        setSmallScreen(findViewById(R.id.sw600dp_anchor) == null);
 
-		if (m_prefs.getBoolean("force_phone_layout", false)) {
-			setContentView(R.layout.activity_master_phone);
-		} else {
-			setContentView(R.layout.activity_master);
-		}
+        applyEdgeToEdgeInsets();
 
-		setSmallScreen(findViewById(R.id.sw600dp_anchor) == null);
+        Toolbar toolbar = findViewById(R.id.toolbar);
+        setSupportActionBar(toolbar);
 
-		Toolbar toolbar = findViewById(R.id.toolbar);
-		setSupportActionBar(toolbar);
+        Application.getInstance().load(savedInstanceState);
 
-		Application.getInstance().load(savedInstanceState);
+        enableActionModeObserver();
 
-		m_lastWidgetRefresh = new Date().getTime();
+        m_lastWidgetRefresh = new Date().getTime();
+
+        m_loadingProgress = findViewById(R.id.loading_progress);
 
         m_drawerLayout = findViewById(R.id.headlines_drawer);
 
         if (m_drawerLayout != null) {
 
-			m_drawerToggle = new ActionBarDrawerToggle(this, m_drawerLayout, R.string.blank, R.string.blank) {
+            m_drawerToggle = new ActionBarDrawerToggle(this, m_drawerLayout, R.string.blank, R.string.blank) {
                 @Override
                 public void onDrawerOpened(View drawerView) {
                     super.onDrawerOpened(drawerView);
 
-                    getSupportActionBar().show();
-                    invalidateOptionsMenu();
-
-					Date date = new Date();
-					if (date.getTime() - m_lastRefresh > 60*1000) {
-						m_lastRefresh = date.getTime();
-						refresh(false);
-					}
+                    Date date = new Date();
+                    if (date.getTime() - m_lastRefresh > 60 * 1000) {
+                        m_lastRefresh = date.getTime();
+                        refresh(false);
+                    }
                 }
 
                 @Override
@@ -108,7 +99,7 @@ public class MasterActivity extends OnlineActivity implements HeadlinesEventList
                 }
             };
 
-            m_drawerLayout.setDrawerListener(m_drawerToggle);
+            m_drawerLayout.addDrawerListener(m_drawerToggle);
             m_drawerToggle.setDrawerIndicatorEnabled(true);
 
             getSupportActionBar().setDisplayHomeAsUpEnabled(true);
@@ -117,239 +108,196 @@ public class MasterActivity extends OnlineActivity implements HeadlinesEventList
 
         if (savedInstanceState == null) {
             if (m_drawerLayout != null && m_prefs.getBoolean("drawer_open_on_start", true)) {
-                m_drawerLayout.openDrawer(Gravity.START);
+                m_drawerLayout.openDrawer(GravityCompat.START);
             }
 
-			final Intent i = getIntent();
-			boolean shortcutMode = i.getBooleanExtra("shortcut_mode", false);
-			
-			Log.d(TAG, "is_shortcut_mode: " + shortcutMode);
+            final Intent i = getIntent();
+            boolean shortcutMode = i.getBooleanExtra("shortcut_mode", false);
 
-			if (shortcutMode) {
-				LoginRequest lr = new LoginRequest(this, false, new OnLoginFinishedListener() {
-					
-					@Override
-					public void OnLoginSuccess() {
-						int feedId = i.getIntExtra("feed_id", 0);
-						boolean isCat = i.getBooleanExtra("feed_is_cat", false);
-						String feedTitle = i.getStringExtra("feed_title");
+            Log.d(TAG, "is_shortcut_mode: " + shortcutMode);
 
-						// app shortcuts are not allowed to pass string extras
-						if (feedTitle == null) {
-							switch (feedId) {
-								case -1:
-									feedTitle = getString(R.string.feed_starred_articles);
-									break;
-								case -3:
-									feedTitle = getString(R.string.fresh_articles);
-									break;
-								case -4:
-									feedTitle = getString(R.string.feed_all_articles);
-									break;
-							}
-						}
-						
-						Feed tmpFeed = new Feed(feedId, feedTitle, isCat);
-						
-						onFeedSelected(tmpFeed, false);
-					}
-					
-					@Override
-					public void OnLoginFailed() {
-						login();						
-					}
-				});
-				
-				HashMap<String, String> map = new HashMap<String, String>() {
-					{
-						put("op", "login");
-						put("user", m_prefs.getString("login", "").trim());
-						put("password", m_prefs.getString("password", "").trim());
-					}
-				};
+            if (shortcutMode) {
+                LoginRequest lr = new LoginRequest(this, false, new OnLoginFinishedListener() {
 
-				lr.execute(map);
-			}
-			
-			//m_pullToRefreshAttacher.setRefreshing(true);
+                    @Override
+                    public void OnLoginSuccess() {
+                        int feedId = i.getIntExtra("feed_id", 0);
+                        boolean isCat = i.getBooleanExtra("feed_is_cat", false);
+                        String feedTitle = i.getStringExtra("feed_title");
 
-			FragmentTransaction ft = getSupportFragmentManager().beginTransaction();
+                        // app shortcuts are not allowed to pass string extras
+                        if (feedTitle == null)
+                            feedTitle = getString(Feed.getSpecialFeedTitleId(feedId, isCat));
 
-			if (m_prefs.getBoolean("enable_cats", false)) {
-				ft.replace(R.id.feeds_fragment, new FeedCategoriesFragment(), FRAG_CATS);
-			} else {
-				ft.replace(R.id.feeds_fragment, new FeedsFragment(), FRAG_FEEDS);
-			}
+                        Feed tmpFeed = new Feed(feedId, feedTitle, isCat);
 
-            if (!shortcutMode && m_prefs.getBoolean("open_fresh_on_startup", true)) {
-                HeadlinesFragment hf = new HeadlinesFragment();
+                        onFeedSelected(tmpFeed);
+                    }
 
-                if (BuildConfig.DEBUG) {
-                    hf.initialize(new Feed(-1, getString(R.string.feed_starred_articles), false));
-                } else {
-                    hf.initialize(new Feed(-3, getString(R.string.fresh_articles), false));
-                }
+                    @Override
+                    public void OnLoginFailed() {
+                        login();
+                    }
+                });
 
-                ft.replace(R.id.headlines_fragment, hf, FRAG_HEADLINES);
+                HashMap<String, String> map = new HashMap<>();
+                map.put("op", "login");
+                map.put("user", m_prefs.getString("login", "").trim());
+                map.put("password", m_prefs.getString("password", "").trim());
+
+                lr.execute(map);
+            }
+
+            FragmentTransaction ft = getSupportFragmentManager().beginTransaction();
+            FeedsFragment fc;
+
+            if (m_prefs.getBoolean("enable_cats", true)) {
+                fc = new RootCategoriesFragment();
+                // it doesn't matter which feed is used here
+                fc.initialize(new Feed(Feed.CAT_SPECIAL, getString(R.string.cat_special), true), false);
+            } else {
+                fc = new FeedsFragment();
+                fc.initialize(new Feed(Feed.ALL_ARTICLES, getString(R.string.feed_all_articles), true), false);
+            }
+
+            ft.replace(R.id.feeds_fragment, fc, FRAG_FEEDS);
+
+			/* FeedsFragment ff = new FeedsFragment();
+			ff.initialize(new Feed(12, "Technology", true), true);
+			ft.replace(R.id.feeds_fragment, ff, FRAG_FEEDS); */
+
+            // allow overriding feed to open on startup in non-shortcut mode, default to
+            // open_on_startup prefs setting and not-category
+
+            int openFeedId = i.getIntExtra("feed_id",
+                    Integer.parseInt(m_prefs.getString("open_on_startup", "0")));
+            boolean openFeedIsCat = i.getBooleanExtra("feed_is_cat", false);
+
+            String openFeedTitle = i.getStringExtra("feed_title");
+
+            if (openFeedTitle == null)
+                openFeedTitle = getString(Feed.getSpecialFeedTitleId(openFeedId, openFeedIsCat));
+
+            if (!shortcutMode && openFeedId != 0) {
+                Log.d(TAG, "opening feed id: " + openFeedId);
+
+                onFeedSelected(new Feed(openFeedId, openFeedTitle, openFeedIsCat));
             } else if (m_drawerLayout != null) {
-                m_drawerLayout.openDrawer(Gravity.START);
+                m_drawerLayout.openDrawer(GravityCompat.START);
             }
 
-			ft.commit();
+            ft.commit();
 
-            m_feedIsSelected = true;
+        } else { // savedInstanceState != null
 
-			//checkTrial(true);
+            if (m_drawerLayout != null && getActiveFeed() == null) {
+                m_drawerLayout.openDrawer(GravityCompat.START);
+            }
+        }
 
-		} else { // savedInstanceState != null
-
-			if (m_drawerLayout != null && !m_feedIsSelected) {
-				m_drawerLayout.openDrawer(Gravity.START);
-			}
-		}
-
-		FloatingActionButton fab = findViewById(R.id.master_fab);
+        FloatingActionButton fab = findViewById(R.id.master_fab);
 
         if (fab != null) {
-        	fab.show();
+            fab.show();
 
-        	fab.setOnClickListener(new View.OnClickListener() {
-				@Override
-				public void onClick(View view) {
-					HeadlinesFragment hf = (HeadlinesFragment) getSupportFragmentManager().findFragmentByTag(FRAG_HEADLINES);
+            fab.setOnClickListener(view -> {
+                HeadlinesFragment hf = (HeadlinesFragment) getSupportFragmentManager().findFragmentByTag(FRAG_HEADLINES);
 
-					if (hf != null && hf.isAdded()) {
-						hf.refresh(false);
-					}
-				}
-			});
-		}
-	}
+                if (hf != null && hf.isAdded()) {
+                    hf.refresh(false);
+                }
+            });
+        }
+    }
 
+    private void applyEdgeToEdgeInsets() {
+        // https://stackoverflow.com/questions/79018063/trying-to-understand-edge-to-edge-in-android
+        // https://developer.android.com/develop/ui/views/layout/edge-to-edge
+
+        View coordinatorView = findViewById(R.id.headlines_coordinator);
+
+        if (coordinatorView != null) {
+            ViewCompat.setOnApplyWindowInsetsListener(coordinatorView, (v, windowInsets) -> {
+                Insets insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars());
+                v.setPadding(0, insets.top, 0, insets.bottom);
+                return windowInsets;
+            });
+        }
+
+        View navigationView = findViewById(R.id.modal_navigation_view);
+
+        if (navigationView != null) {
+            ViewCompat.setOnApplyWindowInsetsListener(navigationView, (v, windowInsets) -> {
+                Insets insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars());
+                v.setPadding(0, insets.top, 0, insets.bottom);
+                return windowInsets;
+            });
+        }
+    }
+
+    @Override
     protected void onPostCreate(Bundle savedInstanceState) {
         super.onPostCreate(savedInstanceState);
+
         // Sync the toggle state after onRestoreInstanceState has occurred.
         if (m_drawerToggle != null) m_drawerToggle.syncState();
     }
 
-	@Override
-	protected void initMenu() {
-		super.initMenu();
-		
-		if (m_menu != null && getSessionId() != null) {
-			Fragment ff = getSupportFragmentManager().findFragmentByTag(FRAG_FEEDS);
-			Fragment cf = getSupportFragmentManager().findFragmentByTag(FRAG_CATS);
-			HeadlinesFragment hf = (HeadlinesFragment)getSupportFragmentManager().findFragmentByTag(FRAG_HEADLINES);
-			
-			/* if (m_drawerLayout != null) {
-                boolean isDrawerOpen = m_drawerLayout.isDrawerOpen(Gravity.START);
+    @Override
+    protected void initMenu() {
+        super.initMenu();
 
-				m_menu.setGroupVisible(R.id.menu_group_feeds, isDrawerOpen);
-				m_menu.setGroupVisible(R.id.menu_group_headlines, hf != null && hf.isAdded() && !isDrawerOpen);
-			} else {
-				m_menu.setGroupVisible(R.id.menu_group_feeds, (ff != null && ff.isAdded()) || (cf != null && cf.isAdded()));
-				m_menu.setGroupVisible(R.id.menu_group_headlines, hf != null && hf.isAdded());
-				
-				m_menu.findItem(R.id.update_headlines).setVisible(false);
-			} */
+        if (m_menu != null && getSessionId() != null) {
+            Fragment ff = getSupportFragmentManager().findFragmentByTag(FRAG_FEEDS);
+            HeadlinesFragment hf = (HeadlinesFragment) getSupportFragmentManager().findFragmentByTag(FRAG_HEADLINES);
 
-			m_menu.setGroupVisible(R.id.menu_group_feeds, (ff != null && ff.isAdded()) || (cf != null && cf.isAdded()));
-			m_menu.setGroupVisible(R.id.menu_group_headlines, hf != null && hf.isAdded());
-
-			//m_menu.findItem(R.id.headlines_toggle_sidebar).setVisible(false);
-			
-			/* MenuItem item = m_menu.findItem(R.id.show_feeds);
-
-			if (getUnreadOnly()) {
-				item.setTitle(R.string.menu_all_feeds);
-			} else {
-				item.setTitle(R.string.menu_unread_feeds);
-			} */
-		}		
-	}
-
-    public void onFeedSelected(Feed feed) {
-        onFeedSelected(feed, true);
+            m_menu.setGroupVisible(R.id.menu_group_feeds, ff != null && ff.isAdded());
+            m_menu.setGroupVisible(R.id.menu_group_headlines, hf != null && hf.isAdded());
+        }
     }
 
-	public void onFeedSelected(final Feed feed, final boolean selectedByUser) {
+    public void onFeedSelected(Feed feed) {
 
-		FeedsFragment ff = (FeedsFragment) getSupportFragmentManager().findFragmentByTag(FRAG_FEEDS);
+        // show subfolder of feeds below current level
+        if (feed.is_cat && !feed.always_open_headlines) {
+            FragmentTransaction ft = getSupportFragmentManager()
+                    .beginTransaction();
 
-		if (ff != null && ff.isAdded()) {
-			ff.setSelectedfeed(feed);
-		}
+            FeedsFragment ff = new FeedsFragment();
+            ff.initialize(feed, true);
+            ft.replace(R.id.feeds_fragment, ff, FRAG_FEEDS);
 
-		if (m_drawerLayout != null) {
-			m_drawerLayout.closeDrawers();
-		}
+            ft.addToBackStack(null);
+            ft.commit();
 
-		new Handler().postDelayed(new Runnable() {
-			@Override
-			public void run() {
-				FragmentTransaction ft = getSupportFragmentManager()
-						.beginTransaction();
+        } else {
+            // actualy open the feed (i.e. show headlines)
 
-				HeadlinesFragment hf = new HeadlinesFragment();
-				hf.initialize(feed);
+            setActiveFeed(feed);
 
-				ft.replace(R.id.headlines_fragment, hf, FRAG_HEADLINES);
+            if (m_drawerLayout != null) {
+                m_drawerLayout.closeDrawers();
+            }
 
-				ft.commit();
+            HeadlinesFragment hf = (HeadlinesFragment) getSupportFragmentManager().findFragmentByTag(FRAG_HEADLINES);
 
-				m_feedIsSelected = true;
-				m_userFeedSelected = selectedByUser;
+            if (hf != null) {
+                hf.initialize(feed);
+                hf.refresh(false);
+            } else {
+                FragmentTransaction ft = getSupportFragmentManager()
+                        .beginTransaction();
 
-			}
-		}, 250);
+                hf = new HeadlinesFragment();
+                hf.initialize(feed);
 
-        Date date = new Date();
+                ft.replace(R.id.headlines_fragment, hf, FRAG_HEADLINES);
 
-        if (date.getTime() - m_lastRefresh > 30*1000) {
-            m_lastRefresh = date.getTime();
-            refresh(false);
+                ft.commit();
+            }
         }
-	}
-	
-	public void onCatSelected(FeedCategory cat, boolean openAsFeed) {
-		FeedCategoriesFragment fc = (FeedCategoriesFragment) getSupportFragmentManager().findFragmentByTag(FRAG_CATS);
-		
-		//m_pullToRefreshAttacher.setRefreshing(true);
-		
-		if (!openAsFeed) {
-			
-			if (fc != null && fc.isAdded()) {
-				fc.setSelectedCategory(null);
-			}
+    }
 
-			FragmentTransaction ft = getSupportFragmentManager()
-					.beginTransaction();
-
-			FeedsFragment ff = new FeedsFragment();
-			ff.initialize(cat, true);
-			ft.replace(R.id.feeds_fragment, ff, FRAG_FEEDS);
-
-			ft.addToBackStack(null);
-			ft.commit();
-			
-			//getSupportActionBar().setDisplayHomeAsUpEnabled(true);
-			//m_actionbarUpEnabled = true;
-			//m_actionbarRevertDepth = m_actionbarRevertDepth + 1;
-
-		} else {
-			
-			if (fc != null) {
-				fc.setSelectedCategory(cat);
-			}
-
-			Feed feed = new Feed(cat.id, cat.title, true);
-			onFeedSelected(feed);
-		}
-	}
-	
-	public void onCatSelected(FeedCategory cat) {
-		onCatSelected(cat, m_prefs.getBoolean("browse_cats_like_feeds", false));		
-	}
 
     @Override
     public void logout() {
@@ -358,269 +306,172 @@ public class MasterActivity extends OnlineActivity implements HeadlinesEventList
         finish();
     }
 
-	@Override
-	public boolean onOptionsItemSelected(MenuItem item) {
+    @Override
+    public boolean onOptionsItemSelected(MenuItem item) {
         if (m_drawerToggle != null && m_drawerToggle.onOptionsItemSelected(item)) {
             return true;
         }
 
-        switch (item.getItemId()) {
-        case R.id.headlines_toggle_sort_order:
-            Dialog dialog = new Dialog(this);
-
+        if (item.getItemId() == R.id.headlines_toggle_sort_order) {
             LinkedHashMap<String, String> sortModes = getSortModes();
 
-			CharSequence[] sortTitles = sortModes.values().toArray(new CharSequence[0]);
-			final CharSequence[] sortNames = sortModes.keySet().toArray(new CharSequence[0]);
+            CharSequence[] sortTitles = sortModes.values().toArray(new CharSequence[0]);
+            final CharSequence[] sortNames = sortModes.keySet().toArray(new CharSequence[0]);
 
-			String currentMode = getSortMode();
+            String currentMode = getSortMode();
 
-			int i = 0;
-			int selectedIndex = 0;
+            int i = 0;
+            int selectedIndex = 0;
 
-			for (CharSequence tmp : sortNames) {
-				if (tmp.equals(currentMode)) {
-					selectedIndex = i;
-					break;
-				}
+            for (CharSequence tmp : sortNames) {
+                if (currentMode.contentEquals(tmp)) {
+                    selectedIndex = i;
+                    break;
+                }
 
-				++i;
-			}
+                ++i;
+            }
 
-            AlertDialog.Builder builder = new AlertDialog.Builder(this)
+            MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(this)
                     .setTitle(getString(R.string.headlines_sort_articles_title))
                     .setSingleChoiceItems(
-							sortTitles,
-                            selectedIndex, new DialogInterface.OnClickListener() {
-                                @Override
-                                public void onClick(DialogInterface dialog,
-                                                    int which) {
+                            sortTitles,
+                            selectedIndex, (dialog, which) -> {
 
-                                	try {
+                                try {
 //										Log.d(TAG, "sort selected index:" + which + ": " + sortNames[which]);
 
-										setSortMode((String)sortNames[which]);
+                                    setSortMode((String) sortNames[which]);
 
-									} catch (IndexOutOfBoundsException e) {
-                                		e.printStackTrace();
-									}
-
-                                    dialog.cancel();
-
-                                    refresh();
+                                } catch (IndexOutOfBoundsException e) {
+                                    e.printStackTrace();
                                 }
+
+                                dialog.cancel();
+
+                                refresh();
                             });
 
-            dialog = builder.create();
+            Dialog dialog = builder.create();
             dialog.show();
 
             return true;
-        /* case R.id.show_feeds:
-			setUnreadOnly(!getUnreadOnly());
-			invalidateOptionsMenu();
-			refresh();
-			return true; */
-		/*case R.id.update_feeds:
-			//m_pullToRefreshAttacher.setRefreshing(true);
-			refresh();
-			return true;*/
-		default:
-			Log.d(TAG, "onOptionsItemSelected, unhandled id=" + item.getItemId());
-			return super.onOptionsItemSelected(item);
-		}
-	}
+        }
+        Log.d(TAG, "onOptionsItemSelected, unhandled id=" + item.getItemId());
+        return super.onOptionsItemSelected(item);
+    }
 
     @Override
     public void onBackPressed() {
-        if (m_drawerLayout != null && !m_drawerLayout.isDrawerOpen(Gravity.START) &&
-                (getSupportFragmentManager().getBackStackEntryCount() > 0 || m_userFeedSelected)) {
+        if (m_drawerLayout != null && !m_drawerLayout.isDrawerOpen(GravityCompat.START) &&
+                (getSupportFragmentManager().getBackStackEntryCount() > 0 || getActiveFeed() != null)) {
 
-            m_drawerLayout.openDrawer(Gravity.START);
+            m_drawerLayout.openDrawer(GravityCompat.START);
         } else {
-			try {
-				super.onBackPressed();
-			} catch (IllegalStateException e) {
-				// java.lang.IllegalStateException: Can not perform this action after onSaveInstanceState
-				e.printStackTrace();
-			}
+            try {
+                super.onBackPressed();
+            } catch (IllegalStateException e) {
+                // java.lang.IllegalStateException: Can not perform this action after onSaveInstanceState
+                e.printStackTrace();
+            }
         }
     }
 
-	@Override
-	protected void loginSuccess(boolean refresh) {
-		invalidateOptionsMenu();
+    @Override
+    protected void loginSuccess(boolean refresh) {
+        invalidateOptionsMenu();
 
-		if (refresh) refresh();
-	}
-	
-	@Override
-	public void onSaveInstanceState(Bundle out) {
-		super.onSaveInstanceState(out);	
+        if (refresh) refresh();
+    }
 
-		Application.getInstance().save(out);
-	}
-	
-	@Override
-	public void onResume() {
-		super.onResume();
-		invalidateOptionsMenu();
+    @Override
+    public void onResume() {
+        super.onResume();
 
-	}
+        invalidateOptionsMenu();
+    }
 
-	@Override
-	public void onArticleListSelectionChange(ArticleList m_selectedArticles) {
-		invalidateOptionsMenu();
-	}
+    @Override
+    public void onArticleSelected(Article article) {
+        Article articleClone = new Article(article);
 
-	/* public void openFeedArticles(Feed feed) {
-		//Application.getInstance().m_loadedArticles.clear();
-		
-		Intent intent = new Intent(MasterActivity.this, DetailActivity.class);
-		intent.putExtra("feed", feed);
-		intent.putExtra("article", (Article)null);
-		intent.putExtra("searchQuery", (String)null);
-
-		startActivityForResult(intent, HEADLINES_REQUEST);
-		overridePendingTransition(R.anim.right_slide_in, 0);
-	} */
-	
-	public void onArticleSelected(Article article, boolean open) {
-		if (open) {
-			boolean alwaysOpenUri = m_prefs.getBoolean("always_open_uri", false);
-			if (alwaysOpenUri) {
-				if (article.unread) {
-					article.unread = false;
-					saveArticleUnread(article);
-				}
-
-				HeadlinesFragment hf = (HeadlinesFragment) getSupportFragmentManager().findFragmentByTag(FRAG_HEADLINES);
-				if (hf != null) {
-					hf.setActiveArticle(article);
-				}
-
-				openUri(Uri.parse(article.link));
-			}
-			else {
-				HeadlinesFragment hf = (HeadlinesFragment) getSupportFragmentManager().findFragmentByTag(FRAG_HEADLINES);
-
-				Intent intent = new Intent(MasterActivity.this, DetailActivity.class);
-				intent.putExtra("feed", hf.getFeed());
-				//intent.putExtra("article", article);
-				intent.putExtra("searchQuery", hf.getSearchQuery());
-				//intent.putExtra("articles", (Parcelable)hf.getAllArticles());
-				Application.getInstance().tmpArticleList = hf.getAllArticles();
-				Application.getInstance().tmpArticle = article;
-
-				/* if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-					startActivityForResult(intent, HEADLINES_REQUEST, ActivityOptions.makeSceneTransitionAnimation(this).toBundle());
-				} else {
-					startActivityForResult(intent, HEADLINES_REQUEST);
-				} */
-
-				// mysterious crashes somewhere in gl layer (?) on some feeds if we use activitycompat transitions here on LP so welp
-				startActivityForResult(intent, HEADLINES_REQUEST);
-				overridePendingTransition(R.anim.slide_in_right, R.anim.slide_out_left);
-			}
-		} else {
-			invalidateOptionsMenu();
-
-            if (article.unread) {
-			    article.unread = false;
-			    saveArticleUnread(article);
-		    }
+        if (articleClone.unread) {
+            articleClone.unread = false;
+            saveArticleUnread(articleClone);
         }
-	}
+
+        Application.getArticlesModel().setActive(articleClone);
+
+        if (m_prefs.getBoolean("always_open_uri", false)) {
+            openUri(Uri.parse(article.link));
+        } else {
+            Intent intent = new Intent(MasterActivity.this, DetailActivity.class);
+            intent.putExtra("feed", getActiveFeed());
+
+            startActivityForResult(intent, HEADLINES_REQUEST);
+            overridePendingTransition(R.anim.slide_in_right, R.anim.slide_out_left);
+        }
+    }
 
     @Override
     public void onPause() {
         super.onPause();
 
-		Date date = new Date();
+        Date date = new Date();
 
-		if (isFinishing() || date.getTime() - m_lastWidgetRefresh > 60*1000) {
-			m_lastWidgetRefresh = date.getTime();
+        if (isFinishing() || date.getTime() - m_lastWidgetRefresh > 60 * 1000) {
+            m_lastWidgetRefresh = date.getTime();
 
-			CommonActivity.requestWidgetUpdate(MasterActivity.this);
-		}
+            CommonActivity.requestWidgetUpdate(MasterActivity.this);
+        }
 
     }
 
     @Override
-	public void onArticleSelected(Article article) {
-		onArticleSelected(article, true);		
-	}
+    public void onHeadlinesLoaded(boolean appended) {
+        setLoadingVisible(false);
+    }
 
-	@Override
-	public void onHeadlinesLoaded(boolean appended) {
-		// TODO Auto-generated method stub
-		
-	}
+    @Override
+    public void onHeadlinesLoadingProgress(int progress) {
+        setLoadingVisible(progress < 100);
+        setLoadingProgress(progress);
+    }
 
-	@Override
-	protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-		if (requestCode == HEADLINES_REQUEST && data != null) {
-			//Application.getInstance().m_activeArticle = null;
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
 
-            //ArrayList<Article> tmp = data.getParcelableArrayListExtra("articles");
-            Article article = data.getParcelableExtra("activeArticle");
-            ArticleList articles = Application.getInstance().tmpArticleList;
+        Log.d(TAG, "onActivityResult:" + requestCode + " " + resultCode + " " + data);
 
-            if (articles != null) {
-                HeadlinesFragment hf = (HeadlinesFragment)getSupportFragmentManager().findFragmentByTag(FRAG_HEADLINES);
+        if (requestCode == HEADLINES_REQUEST) {
+            HeadlinesFragment hf = (HeadlinesFragment) getSupportFragmentManager().findFragmentByTag(FRAG_HEADLINES);
 
-                if (hf != null) {
-                    hf.setArticles(articles);
-                    //hf.setActiveArticle(article); disable HL scrolling on resume for now
+            if (hf != null) {
+                Article activeArticle = Application.getArticlesModel().getActiveArticle();
+
+                if (activeArticle != null) {
+                    Log.d(TAG, "got back from detail activity, scrolling to active article=" + activeArticle);
+                    hf.scrollToArticle(activeArticle);
                 }
             }
+        }
+    }
 
+    public void unsubscribeFeed(final Feed feed) {
+        ApiRequest req = new ApiRequest(getApplicationContext()) {
+            @Override
+            protected void onPostExecute(JsonElement result) {
+                refresh();
+            }
+        };
 
-		}		
-	}
+        HashMap<String, String> map = new HashMap<>();
+        map.put("sid", getSessionId());
+        map.put("op", "unsubscribeFeed");
+        map.put("feed_id", String.valueOf(feed.id));
 
-	// TODO: remove; not supported on oreo
-	public void createFeedShortcut(Feed feed) {
-		final Intent shortcutIntent = new Intent(this, MasterActivity.class);
-		shortcutIntent.putExtra("feed_id", feed.id);
-		shortcutIntent.putExtra("feed_is_cat", feed.is_cat);
-		shortcutIntent.putExtra("feed_title", feed.title);
-		shortcutIntent.putExtra("shortcut_mode", true);
-		
-		Intent intent = new Intent("com.android.launcher.action.INSTALL_SHORTCUT");
-		
-		intent.putExtra(Intent.EXTRA_SHORTCUT_NAME, feed.title);
-		intent.putExtra(Intent.EXTRA_SHORTCUT_INTENT, shortcutIntent);
-		intent.putExtra(Intent.EXTRA_SHORTCUT_ICON_RESOURCE, Intent.ShortcutIconResource.fromContext(this, R.drawable.ic_launcher));
-		intent.putExtra("duplicate", false);
-		
-		sendBroadcast(intent);
-		
-		toast(R.string.shortcut_has_been_placed_on_the_home_screen);
-	}
+        req.execute(map);
 
-	// TODO: remove; not supported on oreo
-	public void createCategoryShortcut(FeedCategory cat) {
-		createFeedShortcut(new Feed(cat.id, cat.title, true));
-	}
-
-	public void unsubscribeFeed(final Feed feed) {
-		ApiRequest req = new ApiRequest(getApplicationContext()) {
-			protected void onPostExecute(JsonElement result) {
-				refresh();
-			}
-		};
-
-		@SuppressWarnings("serial")
-		HashMap<String, String> map = new HashMap<String, String>() {
-			{
-				put("sid", getSessionId());
-				put("op", "unsubscribeFeed");
-				put("feed_id", String.valueOf(feed.id));
-			}
-		};
-		
-		req.execute(map);
-
-	}
-
+    }
 }

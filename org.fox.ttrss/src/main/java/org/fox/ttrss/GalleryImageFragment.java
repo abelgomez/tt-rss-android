@@ -1,5 +1,6 @@
 package org.fox.ttrss;
 
+import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.LayoutInflater;
@@ -8,23 +9,31 @@ import android.view.ViewGroup;
 import android.widget.ImageView;
 import android.widget.ProgressBar;
 
-import androidx.core.app.ActivityCompat;
+import androidx.annotation.Nullable;
 import androidx.core.view.ViewCompat;
 
 import com.bogdwellers.pinchtozoom.ImageMatrixTouchHandler;
 import com.bumptech.glide.Glide;
+import com.bumptech.glide.load.DataSource;
 import com.bumptech.glide.load.engine.DiskCacheStrategy;
-import com.bumptech.glide.load.resource.drawable.GlideDrawable;
+import com.bumptech.glide.load.engine.GlideException;
 import com.bumptech.glide.request.RequestListener;
-import com.bumptech.glide.request.target.GlideDrawableImageViewTarget;
+import com.bumptech.glide.request.target.DrawableImageViewTarget;
 import com.bumptech.glide.request.target.Target;
 
-import icepick.State;
-
 public class GalleryImageFragment extends GalleryBaseFragment {
-    private final String TAG = this.getClass().getSimpleName();
+    private static final String TAG = GalleryBaseFragment.class.getSimpleName();
 
-    @State String m_url;
+    String m_url;
+
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+
+        if (savedInstanceState != null) {
+            m_url = savedInstanceState.getString("m_url");
+        }
+    }
 
     @Override
     public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
@@ -35,12 +44,12 @@ public class GalleryImageFragment extends GalleryBaseFragment {
         ImageView imgView = view.findViewById(R.id.flavor_image);
 
         // TODO: ImageMatrixTouchHandler doesn't like context menus
-        ImageMatrixTouchHandler touchHandler = new ImageMatrixTouchHandler(view.getContext());
+        ImageMatrixTouchHandler touchHandler = new PagerAwareImageMatrixTouchHandler(view.getContext());
 
         imgView.setOnTouchListener(touchHandler);
 
         // shared element transitions stop GIFs from playing
-        if (m_url.toLowerCase().indexOf(".gif") == -1) {
+        if (!m_url.toLowerCase().contains(".gif")) {
             ViewCompat.setTransitionName(imgView, "gallery:" + m_url);
         }
 
@@ -49,39 +58,47 @@ public class GalleryImageFragment extends GalleryBaseFragment {
         final ProgressBar progressBar = view.findViewById(R.id.flavor_image_progress);
         final View errorMessage = view.findViewById(R.id.flavor_image_error);
 
-        final GlideDrawableImageViewTarget glideImage = new GlideDrawableImageViewTarget(imgView);
+        // final GlideDrawableImageViewTarget glideImage = new GlideDrawableImageViewTarget(imgView);
 
-        Glide.with(getContext())
+        Glide.with(this)
                 .load(m_url)
-                //.dontAnimate()
                 .diskCacheStrategy(DiskCacheStrategy.ALL)
                 .skipMemoryCache(false)
-                .listener(new RequestListener<String, GlideDrawable>() {
+                .listener(new RequestListener<Drawable>() {
                     @Override
-                    public boolean onException(Exception e, String model, Target<GlideDrawable> target, boolean isFirstResource) {
+                    public boolean onLoadFailed(@Nullable GlideException e, Object model, Target<Drawable> target, boolean isFirstResource) {
                         progressBar.setVisibility(View.GONE);
                         errorMessage.setVisibility(View.VISIBLE);
 
-                        ActivityCompat.startPostponedEnterTransition(m_activity);
+                        // ActivityCompat.startPostponedEnterTransition(m_activity);
+
                         return false;
                     }
 
                     @Override
-                    public boolean onResourceReady(GlideDrawable resource, String model, Target<GlideDrawable> target, boolean isFromMemoryCache, boolean isFirstResource) {
+                    public boolean onResourceReady(Drawable resource, Object model, Target<Drawable> target, DataSource dataSource, boolean isFirstResource) {
                         progressBar.setVisibility(View.GONE);
                         errorMessage.setVisibility(View.GONE);
 
-                        ActivityCompat.startPostponedEnterTransition(m_activity);
+                        // ActivityCompat.startPostponedEnterTransition(m_activity);
+
                         return false;
                     }
                 })
-                .into(glideImage);
+                .into(new DrawableImageViewTarget(imgView));
 
         return view;
     }
 
     public void initialize(String url) {
         m_url = url;
+    }
+
+    @Override
+    public void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+
+        out.putString("m_url", m_url);
     }
 
     /*@Override

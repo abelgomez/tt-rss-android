@@ -1,17 +1,13 @@
 package org.fox.ttrss;
 
-import android.annotation.SuppressLint;
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.app.Dialog;
-import android.content.Context;
-import android.content.DialogInterface;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.SharedPreferences.OnSharedPreferenceChangeListener;
+import android.content.res.ColorStateList;
 import android.graphics.Typeface;
-import android.os.Build;
 import android.os.Bundle;
-import android.preference.PreferenceManager;
 import android.util.Log;
 import android.util.TypedValue;
 import android.view.ContextMenu;
@@ -19,622 +15,536 @@ import android.view.ContextMenu.ContextMenuInfo;
 import android.view.LayoutInflater;
 import android.view.MenuItem;
 import android.view.View;
-import android.view.View.OnClickListener;
 import android.view.ViewGroup;
 import android.widget.AdapterView;
-import android.widget.AdapterView.AdapterContextMenuInfo;
-import android.widget.AdapterView.OnItemClickListener;
-import android.widget.ArrayAdapter;
 import android.widget.ImageView;
-import android.widget.ListView;
 import android.widget.TextView;
 
-import com.google.gson.Gson;
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
-import com.google.gson.reflect.TypeToken;
+import androidx.annotation.NonNull;
+import androidx.core.content.ContextCompat;
+import androidx.fragment.app.Fragment;
+import androidx.lifecycle.ViewModelProvider;
+import androidx.preference.PreferenceManager;
+import androidx.recyclerview.widget.DefaultItemAnimator;
+import androidx.recyclerview.widget.DiffUtil;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.ListAdapter;
+import androidx.recyclerview.widget.RecyclerView;
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
+
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.materialswitch.MaterialSwitch;
+import com.google.android.material.progressindicator.LinearProgressIndicator;
 
 import org.fox.ttrss.types.Feed;
-import org.fox.ttrss.types.FeedCategory;
-import org.fox.ttrss.types.FeedList;
 
-import java.lang.reflect.Type;
+import java.net.MalformedURLException;
+import java.net.URL;
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.HashMap;
+import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
-import androidx.loader.app.LoaderManager;
-import androidx.loader.content.Loader;
-import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
-import icepick.State;
+public class FeedsFragment extends Fragment implements OnSharedPreferenceChangeListener {
+    private static final String TAG = FeedsFragment.class.getSimpleName();
+    protected SharedPreferences m_prefs;
+    protected MasterActivity m_activity;
+    protected Feed m_rootFeed;
+    private Feed m_selectedFeed;
+    protected SwipeRefreshLayout m_swipeLayout;
+    private boolean m_enableParentBtn = false;
+    protected FeedsAdapter m_adapter;
+    private RecyclerView m_list;
+    private RecyclerView.LayoutManager m_layoutManager;
+    private LinearProgressIndicator m_loadingProgress;
 
-public class FeedsFragment extends BaseFeedlistFragment implements OnItemClickListener, OnSharedPreferenceChangeListener,
-		LoaderManager.LoaderCallbacks<JsonElement> {
-	private final String TAG = this.getClass().getSimpleName();
-	private SharedPreferences m_prefs;
-	private FeedListAdapter m_adapter;
-	private FeedList m_feeds = new FeedList();
-	private MasterActivity m_activity;
-	@State Feed m_selectedFeed;
-	@State FeedCategory m_activeCategory;
-	private SwipeRefreshLayout m_swipeLayout;
-    @State boolean m_enableParentBtn = false;
-    private ListView m_list;
+    public void initialize(@NonNull Feed rootFeed, boolean enableParentBtn) {
+        Log.d(TAG, "initialize, feed=" + rootFeed);
 
-    public void initialize(FeedCategory cat, boolean enableParentBtn) {
-        m_activeCategory = cat;
+        m_rootFeed = rootFeed;
         m_enableParentBtn = enableParentBtn;
-	}
+    }
 
-	@Override
-	public Loader<JsonElement> onCreateLoader(int id, Bundle args) {
-		if (m_swipeLayout != null) m_swipeLayout.setRefreshing(true);
+    @Override
+    public boolean onContextItemSelected(MenuItem item) {
+        AdapterView.AdapterContextMenuInfo info = (AdapterView.AdapterContextMenuInfo) item
+                .getMenuInfo();
 
-		final int catId = (m_activeCategory != null) ? m_activeCategory.id : -4;
+        // all onContextItemSelected are invoked in sequence so we might get a context menu for headlines, etc
+        try {
+            if (info != null) {
+                final Feed feed = m_adapter.getCurrentList().get(info.position);
 
-		final String sessionId = m_activity.getSessionId();
-		final boolean unreadOnly = m_activity.getUnreadOnly() && (m_activeCategory == null || m_activeCategory.id != -1);
+                Log.d(TAG, "context for feed=" + feed.id);
 
-		HashMap<String,String> params = new HashMap<String,String>() {
-			{
-				put("op", "getFeeds");
-				put("sid", sessionId);
-				put("include_nested", "true");
-				put("cat_id", String.valueOf(catId));
-				if (unreadOnly) {
-					put("unread_only", String.valueOf(unreadOnly));
-				}
-			}
-		};
+                int itemId = item.getItemId();
+                if (itemId == R.id.feed_browse_headlines) {
+                    Feed tmpFeed = new Feed(feed);
 
-		return new FeedsLoader(getActivity().getApplicationContext(), params, catId);
-	}
+                    if (!neverOpenHeadlines(feed))
+                        tmpFeed.always_open_headlines = true;
 
-	@Override
-	public void onLoadFinished(Loader<JsonElement> loader, JsonElement result) {
-		if (m_swipeLayout != null) m_swipeLayout.setRefreshing(false);
+                    m_activity.onFeedSelected(tmpFeed);
+                    return true;
+                } else if (itemId == R.id.feed_browse_feeds) {
+                    m_activity.onFeedSelected(feed);
+                    return true;
+                } else if (itemId == R.id.feed_unsubscribe) {
+                    MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(getContext())
+                            .setMessage(getString(R.string.unsubscribe_from_prompt, feed.title))
+                            .setPositiveButton(R.string.unsubscribe,
+                                    (dialog, which) -> m_activity.unsubscribeFeed(feed))
+                            .setNegativeButton(R.string.dialog_cancel,
+                                    (dialog, which) -> {
 
-		if (result != null) {
-			try {
-				JsonArray content = result.getAsJsonArray();
-				if (content != null) {
+                                    });
 
-					Type listType = new TypeToken<List<Feed>>() {}.getType();
-					final List<Feed> feeds = new Gson().fromJson(content, listType);
+                    Dialog dlg = builder.create();
+                    dlg.show();
 
-					m_feeds.clear();
+                    return true;
+                } else if (itemId == R.id.feed_catchup) {
+                    m_activity.catchupDialog(feed);
+                    return true;
+                }
+            }
 
-					int catUnread = 0;
-
-					int catId = ((FeedsLoader) loader).getCatId();
-
-					for (Feed f : feeds)
-						if (f.id > -10 || catId != -4) { // skip labels for flat feedlist for now
-							if (m_activeCategory != null || f.id >= 0) {
-								m_feeds.add(f);
-								catUnread += f.unread;
-							}
-
-							// localize special feed names
-							// TODO: join with shortcut title lookup by id?
-							if (m_activeCategory != null && m_activeCategory.id == -1) {
-								switch (f.id) {
-									case -1:
-										f.title = getString(R.string.feed_starred_articles);
-										break;
-									case -2:
-										f.title = getString(R.string.feed_published_articles);
-										break;
-									case -3:
-										f.title = getString(R.string.fresh_articles);
-										break;
-									case -4:
-										f.title = getString(R.string.feed_all_articles);
-										break;
-									case -6:
-										f.title = getString(R.string.feed_recently_read);
-										break;
-									case 0:
-										f.title = getString(R.string.feed_archived_articles);
-										break;
-								}
-							}
-						}
-
-					sortFeeds();
-
-					if (m_activeCategory == null) {
-						Feed feed = new Feed(-1, "Special", true);
-						feed.unread = catUnread;
-
-						m_feeds.add(0, feed);
-
-					}
-
-					if (m_enableParentBtn && m_activeCategory != null && m_activeCategory.id >= 0 && m_feeds.size() > 0) {
-						Feed feed = new Feed(m_activeCategory.id, m_activeCategory.title, true);
-						feed.unread = catUnread;
-						feed.always_display_as_feed = true;
-						feed.display_title = getString(R.string.feed_all_articles);
-
-						m_feeds.add(0, feed);
-					}
-
-					m_adapter.notifyDataSetChanged();
-
-					return;
-				}
-
-			} catch (Exception e) {
-				e.printStackTrace();
-			}
-		}
-
-		ApiLoader al = (ApiLoader) loader;
-
-		if (al.getLastError() == ApiCommon.ApiError.LOGIN_FAILED) {
-			m_activity.login(true);
-		} else {
-
-			if (al.getLastErrorMessage() != null) {
-				m_activity.toast(getString(al.getErrorMessage()) + "\n" + al.getLastErrorMessage());
-			} else {
-				m_activity.toast(al.getErrorMessage());
-			}
-
-			//m_activity.setLoadingStatus(getErrorMessage(), false);
-		}
-	}
-
-	@Override
-	public void onLoaderReset(Loader<JsonElement> loader) {
-		/*m_feeds.clear();
-		m_adapter.notifyDataSetChanged();*/
-	}
-
-	@SuppressLint("DefaultLocale")
-	static class FeedUnreadComparator implements Comparator<Feed> {
-
-		@Override
-		public int compare(Feed a, Feed b) {
-			if (a.unread != b.unread)
-					return b.unread - a.unread;
-				else
-					return a.title.toUpperCase().compareTo(b.title.toUpperCase());
-			}
-		
-	}
-	
-
-	@SuppressLint("DefaultLocale")
-	static class FeedTitleComparator implements Comparator<Feed> {
-
-		@Override
-		public int compare(Feed a, Feed b) {
-			if (a.is_cat && b.is_cat)
-				return a.title.toUpperCase().compareTo(b.title.toUpperCase());
-			else if (a.is_cat && !b.is_cat)
-				return -1;
-			else if (!a.is_cat && b.is_cat)
-				return 1;
-			else if (a.id >= 0 && b.id >= 0)
-				return a.title.toUpperCase().compareTo(b.title.toUpperCase());
-			else
-				return a.id - b.id;			
-		}
-		
-	}
-
-	@SuppressLint("DefaultLocale")
-	static class FeedOrderComparator implements Comparator<Feed> {
-
-		@Override
-		public int compare(Feed a, Feed b) {
-			//Log.d(TAG, "A:" + a.title + " " + a.is_cat + " " + a.order_id);
-			//Log.d(TAG, "B:" + b.title + " " + b.is_cat + " " + b.order_id);
-
-			if (a.id >= 0 && b.id >= 0)
-				if (a.is_cat && b.is_cat)
-					if (a.order_id != 0 && b.order_id != 0)
-						return a.order_id - b.order_id;
-					else
-						return a.title.toUpperCase().compareTo(b.title.toUpperCase());
-				else if (a.is_cat)
-					return -1;
-				else if (b.is_cat)
-					return 1;
-				else if (a.order_id != 0 && b.order_id != 0)
-					return a.order_id - b.order_id;
-				else
-					return a.title.toUpperCase().compareTo(b.title.toUpperCase());
-			else
-				if (a.id < CommonActivity.LABEL_BASE_INDEX && b.id < CommonActivity.LABEL_BASE_INDEX)
-					return a.title.toUpperCase().compareTo(b.title.toUpperCase());
-				else
-					return a.id - b.id;
-		}
-		
-	}
-	
-	@Override
-	public boolean onContextItemSelected(MenuItem item) {
-		AdapterContextMenuInfo info = (AdapterContextMenuInfo) item
-				.getMenuInfo();
-		switch (item.getItemId()) {
-		case R.id.browse_headlines:
-			if (true) {
-				Feed feed = getFeedAtPosition(info.position);
-				if (feed != null) {
-					m_activity.onFeedSelected(feed);
-				}
-			}
-			return true;
-		case R.id.browse_feeds:
-			if (true) {
-				Feed feed = getFeedAtPosition(info.position);
-				if (feed != null) {
-					m_activity.onCatSelected(new FeedCategory(feed.id, feed.title, feed.unread), false);
-				}
-			}
-			return true;
-		case R.id.unsubscribe_feed:
-			if (true) {
-				final Feed feed = getFeedAtPosition(info.position);
-
-				AlertDialog.Builder builder = new AlertDialog.Builder(
-						m_activity)
-						.setMessage(getString(R.string.unsubscribe_from_prompt, feed.title))
-						.setPositiveButton(R.string.unsubscribe,
-								new Dialog.OnClickListener() {
-									public void onClick(DialogInterface dialog,
-											int which) {
-
-										m_activity.unsubscribeFeed(feed);											
-										
-									}
-								})
-						.setNegativeButton(R.string.dialog_cancel,
-								new Dialog.OnClickListener() {
-									public void onClick(DialogInterface dialog,
-											int which) {
-
-									}
-								});
-
-				AlertDialog dlg = builder.create();
-				dlg.show();	
-			}			
-			
-			return true;
-		case R.id.create_shortcut:
-			if (true) {
-				Feed feed = getFeedAtPosition(info.position);
-				if (feed != null) {
-					m_activity.createFeedShortcut(feed);
-				}
-			}
-			return true;
-		case R.id.catchup_feed:
-			if (true) {
-				Feed feed = getFeedAtPosition(info.position);
-
-				if (feed != null) {
-					m_activity.catchupDialog(feed);
-				}
-			}
-			return true;
-		
-		default:
-			Log.d(TAG, "onContextItemSelected, unhandled id=" + item.getItemId());
-			return super.onContextItemSelected(item);
-		}
-	}
-
-	@Override
-	public void onCreateContextMenu(ContextMenu menu, View v,
-	    ContextMenuInfo menuInfo) {
-		
-		getActivity().getMenuInflater().inflate(R.menu.context_feed, menu);
-		
-        AdapterContextMenuInfo info = (AdapterContextMenuInfo) menuInfo;
-
-        Feed feed = (Feed) m_list.getItemAtPosition(info.position);
-		
-		menu.setHeaderTitle(feed.display_title != null ? feed.display_title : feed.title);
-
-		if (!feed.is_cat) {
-			menu.findItem(R.id.browse_feeds).setVisible(false);
-		}
-
-		if (feed.id <= 0) {
-			menu.findItem(R.id.unsubscribe_feed).setVisible(false);
-		}
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            menu.findItem(R.id.create_shortcut).setVisible(false);
+        } catch (IndexOutOfBoundsException e) {
+            e.printStackTrace();
         }
 
-		super.onCreateContextMenu(menu, v, menuInfo);		
-		
-	}
-	
-	@Override
-	public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {    	
-		
-		View view = inflater.inflate(R.layout.fragment_feeds, container, false);
-		
-		m_swipeLayout = view.findViewById(R.id.feeds_swipe_container);
-		
-	    m_swipeLayout.setOnRefreshListener(new SwipeRefreshLayout.OnRefreshListener() {
-			@Override
-			public void onRefresh() {
-				refresh();
-			}
-		});
+        Log.d(TAG, "onContextItemSelected, unhandled id=" + item.getItemId());
+        return super.onContextItemSelected(item);
+    }
 
-		m_list = view.findViewById(R.id.feeds);
+    @Override
+    public void onCreateContextMenu(ContextMenu menu, View v,
+                                    ContextMenuInfo menuInfo) {
 
-		initDrawerHeader(inflater, view, m_list, m_activity, m_prefs, !m_enableParentBtn);
+        m_activity.getMenuInflater().inflate(R.menu.context_feed, menu);
 
-		if (m_enableParentBtn) {
-			View layout = inflater.inflate(R.layout.feeds_goback, m_list, false);
+        AdapterView.AdapterContextMenuInfo info = (AdapterView.AdapterContextMenuInfo) menuInfo;
 
-			layout.setOnClickListener(new OnClickListener() {
-				@Override
-				public void onClick(View view) {
-					m_activity.getSupportFragmentManager().popBackStack();
-				}
-			});
+        Feed feed = m_adapter.getCurrentList().get(info.position);
 
-			m_list.addHeaderView(layout, null, false);
-		}
+        menu.setHeaderTitle(feed.title);
 
-		m_adapter = new FeedListAdapter(getActivity(), R.layout.feeds_row, m_feeds);
-		m_list.setAdapter(m_adapter);
-		m_list.setOnItemClickListener(this);
+        if (!feed.is_cat)
+            menu.findItem(R.id.feed_browse_feeds).setVisible(false);
 
-		registerForContextMenu(m_list);
+        if (neverOpenHeadlines(feed))
+            menu.findItem(R.id.feed_browse_headlines).setVisible(false);
 
-		return view;    	
-	}
+        if (feed.id <= 0 || feed.is_cat)
+            menu.findItem(R.id.feed_unsubscribe).setVisible(false);
 
-	@Override
-	public void onDestroy() {
-		super.onDestroy();
-	}
+        super.onCreateContextMenu(menu, v, menuInfo);
 
-	@Override
-	public void onAttach(Activity activity) {
-		super.onAttach(activity);		
-		
-		m_prefs = PreferenceManager.getDefaultSharedPreferences(getActivity().getApplicationContext());
-		m_prefs.registerOnSharedPreferenceChangeListener(this);
-		
-		m_activity = (MasterActivity)activity;
-				
-	}
+    }
 
-	@Override
-	public void onResume() {
-		super.onResume();
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
 
-		getLoaderManager().initLoader(0, null, this).forceLoad();
-		
-		m_activity.invalidateOptionsMenu();
-	}
-	
-	@Override
-	public void onItemClick(AdapterView<?> av, View view, int position, long id) {
-		ListView list = (ListView)av;
+        if (savedInstanceState != null) {
+            m_rootFeed = savedInstanceState.getParcelable("m_feed");
+            m_selectedFeed = savedInstanceState.getParcelable("m_selectedFeed");
+            m_enableParentBtn = savedInstanceState.getBoolean("m_enableParentBtn");
+        }
+    }
 
-		if (list != null) {
-            Feed feed = (Feed)list.getItemAtPosition(position);
+    @Override
+    public void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
 
-			if (feed != null) {
-				if (feed.is_cat) {
-					if (feed.always_display_as_feed) {
-						m_activity.onCatSelected(new FeedCategory(feed.id, feed.title, feed.unread), true);
-					} else if (feed.id < 0) {
-						m_activity.onCatSelected(new FeedCategory(feed.id, feed.title, feed.unread), false);
-					} else {
-						m_activity.onCatSelected(new FeedCategory(feed.id, feed.title, feed.unread));
-					}
-				} else {
-					m_activity.onFeedSelected(feed);
-				}
-			}
-			
-    		//m_selectedFeed = feed;
-			//m_adapter.notifyDataSetChanged();
-		}
-	}
+        out.putParcelable("m_feed", m_rootFeed);
+        out.putParcelable("m_selectedFeed", m_selectedFeed);
+        out.putBoolean("m_enableParentBtn", m_enableParentBtn);
+    }
 
-	@SuppressWarnings({ "serial" })
-	public void refresh() {
-		if (!isAdded()) return;
+    @Override
+    public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
 
-		if (m_swipeLayout != null) {
-            m_swipeLayout.setRefreshing(true);
+        View view = inflater.inflate(R.layout.fragment_feeds, container, false);
+
+        m_swipeLayout = view.findViewById(R.id.feeds_swipe_container);
+
+        m_swipeLayout.setOnRefreshListener(this::refresh);
+
+        m_loadingProgress = view.findViewById(R.id.loading_progress);
+
+        m_list = view.findViewById(R.id.feeds);
+        registerForContextMenu(m_list);
+
+        m_layoutManager = new LinearLayoutManager(m_activity.getApplicationContext());
+        m_list.setLayoutManager(m_layoutManager);
+        m_list.setItemAnimator(new DefaultItemAnimator());
+
+        m_adapter = new FeedsAdapter();
+        m_list.setAdapter(m_adapter);
+
+        FeedsModel model = getModel();
+
+        model.getUpdatesData().observe(m_activity, lastUpdate -> {
+            Log.d(TAG, "observed update=" + lastUpdate);
+        });
+
+        model.getLoadingProgress().observe(m_activity, progress -> {
+            Log.d(TAG, "observed feeds loading progress=" + progress);
+
+            if (isAdded() && m_loadingProgress != null) {
+                m_loadingProgress.setVisibility(progress < 100 ? View.VISIBLE : View.GONE);
+                m_loadingProgress.setProgress(progress);
+            }
+        });
+
+        model.getIsLoading().observe(m_activity, isLoading -> {
+            Log.d(TAG, "observed isLoading=" + isLoading);
+
+            if (isAdded()) {
+                if (m_swipeLayout != null)
+                    m_swipeLayout.setRefreshing(isLoading);
+
+                if (m_loadingProgress != null && !isLoading)
+                    m_loadingProgress.setVisibility(View.GONE);
+            }
+        });
+
+        model.getFeeds().observe(getActivity(), feeds -> {
+            Log.d(TAG, "observed feeds size=" + feeds.size());
+
+            if (isAdded()) {
+                onFeedsLoaded(feeds);
+
+                if (model.getLastError() != null && model.getLastError() != ApiCommon.ApiError.SUCCESS) {
+                    if (model.getLastError() == ApiCommon.ApiError.LOGIN_FAILED) {
+                        m_activity.login(true);
+                    } else {
+                        if (model.getLastErrorMessage() != null) {
+                            m_activity.toast(getString(model.getErrorMessage()) + "\n" + model.getLastErrorMessage());
+                        } else {
+                            m_activity.toast(model.getErrorMessage());
+                        }
+                    }
+                }
+            }
+        });
+
+        return view;
+    }
+
+    protected FeedsModel getModel() {
+        return new ViewModelProvider(this).get(FeedsModel.class);
+    }
+
+    protected void onFeedsLoaded(List<Feed> loadedFeeds) {
+        List<Feed> feedsWork = new ArrayList<>();
+
+        if (m_enableParentBtn) {
+            feedsWork.add(0, new Feed(Feed.TYPE_GOBACK));
+
+            if (m_rootFeed.id >= 0 && !loadedFeeds.isEmpty()) {
+                Feed feed = new Feed(m_rootFeed.id, m_rootFeed.title, true);
+
+                feed.unread = loadedFeeds.stream().map(a -> a.unread).reduce(0, Integer::sum);
+                feed.always_open_headlines = true;
+
+                feedsWork.add(1, feed);
+            }
+        } else if (m_rootFeed.id == Feed.ALL_ARTICLES) {
+            // if all articles feed is requested as a root element (no parent button) let's filter
+            // labels out so this is at least somewhat readable, instead we'll insert a link to this category to the top
+            loadedFeeds = loadedFeeds.stream().filter(a -> a.id >= -10).collect(Collectors.toList());
+
+            loadedFeeds.add(0, new Feed(Feed.CAT_LABELS, getString(R.string.cat_labels), true));
         }
 
-		getLoaderManager().restartLoader(0, null, this).forceLoad();
-	}
+        feedsWork.addAll(loadedFeeds);
 
-	private class FeedListAdapter extends ArrayAdapter<Feed> {
-		private ArrayList<Feed> items;
+        feedsWork.add(new Feed(Feed.TYPE_DIVIDER));
+        feedsWork.add(new Feed(Feed.TYPE_TOGGLE_UNREAD, getString(R.string.unread_only), true));
+        feedsWork.add(new Feed(Feed.TYPE_SETTINGS, getString(R.string.preferences), true));
 
-		public static final int VIEW_NORMAL = 0;
-		public static final int VIEW_SELECTED = 1;
+        m_adapter.submitList(feedsWork);
+    }
 
-		public static final int VIEW_COUNT = VIEW_SELECTED+1;
+    @Override
+    public void onDestroy() {
+        super.onDestroy();
+    }
 
-		public FeedListAdapter(Context context, int textViewResourceId, ArrayList<Feed> items) {
-			super(context, textViewResourceId, items);
-			this.items = items;
-		}
+    @Override
+    public void onAttach(Activity activity) {
+        super.onAttach(activity);
+
+        m_prefs = PreferenceManager.getDefaultSharedPreferences(getActivity().getApplicationContext());
+        m_prefs.registerOnSharedPreferenceChangeListener(this);
+
+        m_activity = (MasterActivity) activity;
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+
+        Log.d(TAG, "onResume");
+
+        setSelectedFeed(m_activity.getActiveFeed());
+
+        refresh();
+    }
+
+    public void refresh() {
+        if (!isAdded())
+            return;
+
+        getModel().startLoading(m_rootFeed);
+    }
+
+    private static class FeedViewHolder extends RecyclerView.ViewHolder {
+
+        private View view;
+        private ImageView icon;
+        private TextView title;
+        private TextView unreadCounter;
+        private MaterialSwitch rowSwitch;
+
+        public FeedViewHolder(@NonNull View itemView) {
+            super(itemView);
+
+            view = itemView;
+            icon = itemView.findViewById(R.id.icon);
+            title = itemView.findViewById(R.id.title);
+            unreadCounter = itemView.findViewById(R.id.unread_counter);
+            rowSwitch = itemView.findViewById(R.id.row_switch);
+        }
+    }
+
+    private static class FeedDiffUtilItemCallback extends DiffUtil.ItemCallback<Feed> {
 
         @Override
-        public boolean isEmpty() {
-            return !m_enableParentBtn && super.isEmpty();
+        public boolean areItemsTheSame(@NonNull Feed oldItem, @NonNull Feed newItem) {
+            return oldItem.id == newItem.id;
         }
 
         @Override
-		public int getViewTypeCount() {
-			return VIEW_COUNT;
-		}
+        public boolean areContentsTheSame(@NonNull Feed oldItem, @NonNull Feed newItem) {
+            return oldItem.id == newItem.id &&
+                    oldItem.is_cat == newItem.is_cat &&
+                    oldItem.title.equals(newItem.title) &&
+                    oldItem.unread == newItem.unread &&
+                    oldItem.update_interval != newItem.update_interval &&
+                    oldItem.last_error.equals(newItem.last_error);
+        }
+    }
 
-		@Override
-		public int getItemViewType(int position) {
-			Feed feed = items.get(position);
+    protected class FeedsAdapter extends ListAdapter<Feed, FeedViewHolder> {
+        public static final int VIEW_NORMAL = 0;
+        public static final int VIEW_SELECTED = 1;
+        public static final int VIEW_GOBACK = 2;
+        public static final int VIEW_TOGGLE_UNREAD = 4;
+        public static final int VIEW_DIVIDER = 5;
 
-            if (/*!m_activity.isSmallScreen() &&*/ m_selectedFeed != null && feed.id == m_selectedFeed.id) {
-				return VIEW_SELECTED;
-			} else {
-				return VIEW_NORMAL;
-			}
-		}
+        protected FeedsAdapter() {
+            super(new FeedDiffUtilItemCallback());
+        }
 
-		@Override
-		public View getView(int position, View convertView, ViewGroup parent) {
-			View v = convertView;
+        @NonNull
+        @Override
+        public FeedViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            int layoutId = R.layout.feeds_row;
 
-			Feed feed = items.get(position);
+            switch (viewType) {
+                case VIEW_SELECTED:
+                    layoutId = R.layout.feeds_row_selected;
+                    break;
+                case VIEW_GOBACK:
+                    layoutId = R.layout.feeds_row_goback;
+                    break;
+                case VIEW_TOGGLE_UNREAD:
+                    layoutId = R.layout.feeds_row_toggle;
+                    break;
+                case VIEW_DIVIDER:
+                    layoutId = R.layout.feeds_row_divider;
+                    break;
+            }
 
-			if (v == null) {
-				int layoutId = R.layout.feeds_row;
+            return new FeedViewHolder(LayoutInflater.from(parent.getContext()).inflate(layoutId, parent, false));
+        }
 
-				switch (getItemViewType(position)) {
-				case VIEW_SELECTED:
-					layoutId = R.layout.feeds_row_selected;
-					break;
-				}
+        @Override
+        public void onBindViewHolder(@NonNull FeedViewHolder holder, int position) {
+            Feed feed = getItem(position);
 
-				LayoutInflater vi = (LayoutInflater)getActivity().getSystemService(Context.LAYOUT_INFLATER_SERVICE);
-				v = vi.inflate(layoutId, null);
+            if (holder.icon != null) {
+                holder.icon.setImageResource(getIconForFeed(feed));
+            }
 
-			}
+            if (holder.title != null) {
+                holder.title.setText(feed.title);
 
-			ImageView icon = v.findViewById(R.id.icon);
-
-			if (icon != null) {
-				TypedValue tv = new TypedValue();
-
-				if (feed.id == 0 && !feed.is_cat) {
-					m_activity.getTheme().resolveAttribute(R.attr.ic_archive, tv, true);
-					icon.setImageResource(tv.resourceId);
-				} else if (feed.id == -1 && !feed.is_cat) {
-					m_activity.getTheme().resolveAttribute(R.attr.ic_star, tv, true);
-					icon.setImageResource(tv.resourceId);
-				} else if (feed.id == -2 && !feed.is_cat) {
-					m_activity.getTheme().resolveAttribute(R.attr.ic_rss_box, tv, true);
-					icon.setImageResource(tv.resourceId);
-				} else if (feed.id == -3 && !feed.is_cat) {
-					m_activity.getTheme().resolveAttribute(R.attr.ic_fresh, tv, true);
-					icon.setImageResource(tv.resourceId);
-				} else if (feed.id == -4 && !feed.is_cat) {
-					m_activity.getTheme().resolveAttribute(R.attr.ic_inbox, tv, true);
-					icon.setImageResource(tv.resourceId);
-				} else if (feed.id == -6 && !feed.is_cat) {
-					m_activity.getTheme().resolveAttribute(R.attr.ic_restore, tv, true);
-					icon.setImageResource(tv.resourceId);
-				} else if (feed.is_cat) {
-					m_activity.getTheme().resolveAttribute(R.attr.ic_folder_outline, tv, true);
-					icon.setImageResource(tv.resourceId);
-				} else {
-					m_activity.getTheme().resolveAttribute(R.attr.ic_rss_box, tv, true);
-					icon.setImageResource(tv.resourceId);
-				}
-
-			}
-
-			TextView tt = v.findViewById(R.id.title);
-
-			if (tt != null) {
-                tt.setText(feed.display_title != null ? feed.display_title : feed.title);
-
-                if (feed.always_display_as_feed || (!feed.is_cat && feed.id == -4)) {
-                    tt.setTypeface(null, Typeface.BOLD);
+                if (feed.always_open_headlines || (!feed.is_cat && feed.id == -4)) {
+                    holder.title.setTypeface(null, Typeface.BOLD);
                 } else {
-                    tt.setTypeface(null, Typeface.NORMAL);
+                    holder.title.setTypeface(null, Typeface.NORMAL);
                 }
 
-			}
+                TypedValue tv = new TypedValue();
+                m_activity.getTheme().resolveAttribute(feed.last_error.isEmpty() ? R.attr.colorOnSurface : R.attr.colorError, tv, true);
 
-			TextView tu = v.findViewById(R.id.unread_counter);
+                holder.title.setTextColor(ColorStateList.valueOf(ContextCompat.getColor(m_activity, tv.resourceId)));
 
-			if (tu != null) {
-				tu.setText(String.valueOf(feed.unread));
-				tu.setVisibility((feed.unread > 0) ? View.VISIBLE : View.INVISIBLE);
-			}
+                holder.title.setAlpha(feed.update_interval == -1 ? 0.5f : 1f);
+            }
 
-			/*ImageButton ib = (ImageButton) v.findViewById(R.id.feed_menu_button);
+            if (holder.unreadCounter != null) {
+                holder.unreadCounter.setText(String.valueOf(feed.unread));
+                holder.unreadCounter.setVisibility((feed.unread > 0) ? View.VISIBLE : View.INVISIBLE);
+            }
 
-			if (ib != null) {
-				ib.setOnClickListener(new OnClickListener() {
-					@Override
-					public void onClick(View v) {
-						getActivity().openContextMenu(v);
-					}
-				});
-			}*/
+            // there's only one kind of row with checkbox atm
+            if (holder.rowSwitch != null) {
+                holder.rowSwitch.setChecked(m_activity.getUnreadOnly());
 
-			return v;
-		}
-	}
+                holder.rowSwitch.setOnCheckedChangeListener((button, isChecked) -> {
+                    m_activity.setUnreadOnly(isChecked);
+                });
+            }
 
-	public void sortFeeds() {
-		Comparator<Feed> cmp;
-		
-		if (m_prefs.getBoolean("sort_feeds_by_unread", false)) {
-			cmp = new FeedUnreadComparator();
-		} else {
-			if (m_activity.getApiLevel() >= 3) {
-				cmp = new FeedOrderComparator();				
-			} else {
-				cmp = new FeedTitleComparator();
-			}
-		}
-		
-		try {
-			Collections.sort(m_feeds, cmp);
-		} catch (IllegalArgumentException e) {
-			// sort order got changed in prefs or something
-			e.printStackTrace();
-		}
+            holder.view.setOnLongClickListener(view -> {
+                if (feed.id > Feed.TYPE_SENTINEL && feed.id != Feed.ALL_ARTICLES) {
+                    m_list.showContextMenuForChild(view);
+                }
+                return true;
+            });
 
-		try {
-			m_adapter.notifyDataSetChanged();
-		} catch (NullPointerException e) {
-			// adapter missing
-		}
-	}
+            // default open handler (i.e. tap)
+            holder.view.setOnClickListener(view -> {
+                if (feed.id == Feed.TYPE_GOBACK) {
+                    m_activity.getSupportFragmentManager().popBackStack();
+                } else if (feed.id == Feed.TYPE_SETTINGS) {
+                    Intent intent = new Intent(getActivity(), PreferencesActivity.class);
+                    startActivityForResult(intent, 0);
+                } else if (feed.id == Feed.TYPE_TOGGLE_UNREAD || feed.id == Feed.TYPE_DIVIDER) {
+                    //
+                } else {
+                    Feed tmpFeed = new Feed(feed);
 
-	@Override
-	public void onSharedPreferenceChanged(SharedPreferences sharedPreferences,
-			String key) {
+                    if (!neverOpenHeadlines(feed) && !tmpFeed.always_open_headlines)
+                        tmpFeed.always_open_headlines = m_prefs.getBoolean("browse_cats_like_feeds", false);
 
-		sortFeeds();
-		//m_enableFeedIcons = m_prefs.getBoolean("download_feed_icons", false);
-		
-	}
+                    m_activity.onFeedSelected(tmpFeed);
+                }
+            });
+        }
 
-	public Feed getFeedAtPosition(int position) {
-		try {
-            return (Feed) m_list.getItemAtPosition(position);
-        } catch (NullPointerException e) {
-            return null;
-		} catch (IndexOutOfBoundsException e) {
-			return null;
-		}
-	}
+        @Override
+        public int getItemViewType(int position) {
+            Feed feed = getItem(position);
 
-	public void setSelectedfeed(Feed feed) {
-        m_selectedFeed = feed;
+            if (feed.id == Feed.TYPE_GOBACK) {
+                return VIEW_GOBACK;
+            } else if (feed.id == Feed.TYPE_DIVIDER) {
+                return VIEW_DIVIDER;
+            } else if (feed.id == Feed.TYPE_TOGGLE_UNREAD) {
+                return VIEW_TOGGLE_UNREAD;
+            } else if (feed.equals(m_selectedFeed)) {
+                return VIEW_SELECTED;
+            } else {
+                return VIEW_NORMAL;
+            }
+        }
 
+        public int getPositionOf(Feed feed) {
+            if (feed != null) {
+                List<Feed> feeds = getCurrentList();
+
+                return IntStream.range(0, feeds.size())
+                        .sequential()
+                        .filter(i -> {
+                            Feed f = feeds.get(i);
+
+                            return f.id == feed.id && f.is_cat == feed.is_cat;
+                        })
+                        .findFirst()
+                        .orElse(-1);
+            }
+
+            return -1;
+        }
+    }
+
+    /**
+     * we always show Labels and Special contents, regardless of the setting
+     */
+    private boolean neverOpenHeadlines(Feed feed) {
+        return feed.id == Feed.CAT_SPECIAL || feed.id == Feed.CAT_LABELS;
+    }
+
+    protected int getIconForFeed(Feed feed) {
+        if (feed.id == Feed.TYPE_GOBACK) {
+            return R.drawable.baseline_arrow_back_24;
+        } else if (feed.id == Feed.TYPE_SETTINGS) {
+            return R.drawable.baseline_settings_24;
+        } else if (feed.id == Feed.CAT_LABELS && feed.is_cat) {
+            return R.drawable.baseline_label_24;
+        } else if (feed.id == Feed.CAT_SPECIAL && feed.is_cat) {
+            return R.drawable.baseline_folder_special_24;
+        } else if (feed.id == Feed.TYPE_TOGGLE_UNREAD) {
+            return R.drawable.baseline_filter_alt_24;
+        } else if (feed.id == Feed.ARCHIVED && !feed.is_cat) {
+            return R.drawable.baseline_archive_24;
+        } else if (feed.id == Feed.MARKED && !feed.is_cat) {
+            return R.drawable.baseline_star_24;
+        } else if (feed.id == Feed.PUBLISHED && !feed.is_cat) {
+            return R.drawable.rss;
+        } else if (feed.id == Feed.FRESH && !feed.is_cat) {
+            return R.drawable.baseline_local_fire_department_24;
+        } else if (feed.id == Feed.ALL_ARTICLES && !feed.is_cat) {
+            return R.drawable.baseline_inbox_24;
+        } else if (feed.id == Feed.RECENTLY_READ && !feed.is_cat) {
+            return R.drawable.baseline_restore_24;
+        } else if (feed.is_cat) {
+            return R.drawable.baseline_folder_open_24;
+        } else if (feed.id < -10 && !feed.is_cat) {
+            return R.drawable.baseline_label_24;
+        } else {
+            return R.drawable.rss;
+        }
+    }
+
+    @Override
+    public void onSharedPreferenceChanged(SharedPreferences sharedPreferences,
+                                          String key) {
+
+        // Can't access ViewModels from detached fragment (= backstack)
+        if (isAdded()) {
+            String[] filter = new String[]{"sort_feeds_by_unread", "show_unread_only"};
+
+            if (Arrays.asList(filter).contains(key))
+                refresh();
+        }
+    }
+
+    public void setSelectedFeed(Feed feed) {
         if (m_adapter != null) {
-            m_adapter.notifyDataSetChanged();
+
+            int oldPosition = -1;
+
+            if (m_selectedFeed != null)
+                oldPosition = m_adapter.getPositionOf(m_selectedFeed);
+
+            int newPosition = m_adapter.getPositionOf(feed);
+
+            m_selectedFeed = feed;
+
+            if (oldPosition != -1)
+                m_adapter.notifyItemChanged(oldPosition);
+
+            if (newPosition != -1)
+                m_adapter.notifyItemChanged(newPosition);
+
         }
     }
 }

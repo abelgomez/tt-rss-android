@@ -29,7 +29,6 @@
     <string name="sort_feeds_by_unread">Ordenar por número de não lidos</string>
     <string name="ssl_trust_any">Aceitar qualquer certificado</string>
     <string name="category_browse_feeds">Navegar pelos feeds</string>
-    <string name="blank"/>
     <string name="transport_debugging">Registrar no log os dados enviados e recebidos</string>
     <string name="article_toggle_marked">Colocar/Retirar estrela</string>
     <string name="article_toggle_unread">Marcar como lido/não-lido</string>
@@ -48,7 +47,7 @@
     <string name="article_mark_read_above">Marcar acima como lido</string>
     <string name="http_login_summary">Opcional. Preencha este campo se sua instalação do tt-rss usa autenticação básica HTTP</string>
     <string name="login_summary">Seu usuário tt-rss. Não é necessário no modo mono usuário</string>
-    <string name="ttrss_url_summary">URL da sua instalação tt-rss, por exemplo http://site.com/tt-rss/</string>
+    <string name="ttrss_url_summary">https://example.com/tt-rss</string>
     <string name="enable_cats">Habilitar categorias</string>
     <string name="no_caption_to_display">Nenhuma legenda a mostrar</string>
     <string name="browse_cats_like_feeds">Navegar pelas categorias como se fossem feeds</string>
@@ -269,4 +268,5 @@
     <string name="prefs_headline_request_size">Quantos artigos solicitar</string>
     <string name="prefs_always_open_uri_summary">Abrir artigos diretamente no seu navegador web, ao invés de ir para a visualização detalhada</string>
     <string name="prefs_always_open_uri">Sempre abrir no navegador</string>
+    <string name="blank">Vazio</string>
 </resources>

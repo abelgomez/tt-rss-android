@@ -1,13 +1,14 @@
 package org.fox.ttrss;
 
 import android.os.Bundle;
-import android.preference.PreferenceManager;
 import android.view.MenuItem;
 
 import androidx.appcompat.widget.Toolbar;
+import androidx.fragment.app.FragmentTransaction;
+import androidx.preference.PreferenceManager;
 
 public class PreferencesActivity extends CommonActivity {
-	@Override
+    @Override
     public void onCreate(Bundle savedInstanceState) {
         // we use that before parent onCreate so let's init locally
         m_prefs = PreferenceManager
@@ -24,10 +25,9 @@ public class PreferencesActivity extends CommonActivity {
 
         getSupportActionBar().setDisplayHomeAsUpEnabled(true);
         getSupportActionBar().setHomeButtonEnabled(true);
-        getSupportActionBar().hide();
 
         if (savedInstanceState == null) {
-            android.app.FragmentTransaction ft = getFragmentManager().beginTransaction();
+            FragmentTransaction ft = getSupportFragmentManager().beginTransaction();
 
             ft.replace(R.id.preferences_container, new PreferencesFragment());
             ft.commit();
@@ -36,13 +36,11 @@ public class PreferencesActivity extends CommonActivity {
 
     @Override
     public boolean onOptionsItemSelected(MenuItem item) {
-        switch (item.getItemId()) {
-            case android.R.id.home:
-                onBackPressed();
-                return true;
-            default:
-                return super.onOptionsItemSelected(item);
+        if (item.getItemId() == android.R.id.home) {
+            onBackPressed();
+            return true;
         }
+        return super.onOptionsItemSelected(item);
     }
 
 }
